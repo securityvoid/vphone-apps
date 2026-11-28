@@ -8,6 +8,7 @@
 | [setup/](setup/) | `setup` (one-time unfairplay enrollment, also run automatically after `login` using Organic Maps as the throwaway enrollment app) and `doctor` (preflight) |
 | [attribution/](attribution/) | Credit to the upstream projects: LICENSE, NOTICE (inspiration credit), `--licenses` |
 | [release/](release/) | Tag-driven GitHub Release and Homebrew tap (macOS arm64 only) |
+| [i18n/](i18n/) | `README.md` translated into ten languages under `Documents/`, kept in sync by a test |
 
 ## Shared definitions (owned here, cited by the leaves)
 

@@ -1,3 +1,5 @@
+<div align="right"><strong>English</strong> · <a href="Documents/zh/README.md">简体中文</a> · <a href="Documents/zh-TW/README.md">繁體中文</a> · <a href="Documents/ja/README.md">日本語</a> · <a href="Documents/ko/README.md">한국어</a> · <a href="Documents/ru/README.md">Русский</a> · <a href="Documents/es/README.md">Español</a> · <a href="Documents/pt-BR/README.md">Português (Brasil)</a> · <a href="Documents/de/README.md">Deutsch</a> · <a href="Documents/fr/README.md">Français</a> · <a href="Documents/tr/README.md">Türkçe</a></div>
+
 # vphone-apps
 
 `vphone-apps` searches the App Store, downloads an app, removes its FairPlay encryption and installs it on a running [vphone](https://github.com/Lakr233/vphone-cli) virtual iPhone, in one command utilizing existing open source projects.
