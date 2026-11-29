@@ -13,6 +13,7 @@ import (
 	"github.com/DrWhax/unfairplay/pkg/fairplay"
 	"github.com/majd/ipatool/v2/pkg/appstore"
 	"github.com/securityvoid/vphone-apps/internal/cache"
+	"github.com/securityvoid/vphone-apps/internal/store"
 	"github.com/securityvoid/vphone-apps/internal/vm"
 )
 
@@ -347,7 +348,30 @@ func TestKeep(t *testing.T) {
 	}
 }
 
-func TestKeepWithPushFailureKeepsNothing(t *testing.T) {
+// assertKeptLast checks a failed --keep run: exit already checked, kept: is
+// the last stdout line and the kept-* dir holds only app.decrypted.ipa (0600).
+func assertKeptLast(t *testing.T, e *testEnv, out string) string {
+	t.Helper()
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	last := lines[len(lines)-1]
+	if !strings.HasPrefix(last, "kept: ") {
+		t.Fatalf("stdout %q", out)
+	}
+	path := strings.TrimPrefix(last, "kept: ")
+	info, err := os.Stat(path)
+	if err != nil || info.Mode().Perm() != 0o600 || filepath.Base(path) != "app.decrypted.ipa" || !strings.HasPrefix(filepath.Base(filepath.Dir(path)), "kept-") {
+		t.Fatal(path, err)
+	}
+	if es, _ := os.ReadDir(filepath.Dir(path)); len(es) != 1 {
+		t.Fatalf("%v", es)
+	}
+	if got := e.cacheEntries(t); len(got) != 1 {
+		t.Fatalf("cache %v", got)
+	}
+	return lines[0]
+}
+
+func TestKeepWithPushFailure(t *testing.T) {
 	e := newEnv(t, func(r string) string {
 		if strings.Contains(r, `"t":"push"`) {
 			return `{"ok":false,"error":"nope"}` + "\n"
@@ -356,6 +380,61 @@ func TestKeepWithPushFailureKeepsNothing(t *testing.T) {
 	})
 	wantExit(t, e.run("install", "com.example.app", "--vm", "v1", "--keep"), 1, e)
 	wantStepErr(t, e, 3, "error: push: nope\n"+stagedHint)
+	assertKeptLast(t, e, e.out.String())
+}
+
+func TestKeepWithInstallFailure(t *testing.T) {
+	e := newEnv(t, func(r string) string {
+		if strings.Contains(r, "apps.install") {
+			return `{"ok":false,"error":"bad ipa"}` + "\n"
+		}
+		return happy(r)
+	})
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1", "--keep"), 1, e)
+	if l := e.errLines(); len(l) != 1 || !strings.HasPrefix(l[0], "error: install:") {
+		t.Fatalf("%q", e.errb)
+	}
+	assertKeptLast(t, e, e.out.String())
+}
+
+func TestKeepWithLaunchFailure(t *testing.T) {
+	e := newEnv(t, func(r string) string {
+		if strings.Contains(r, "apps.launch") {
+			return `{"ok":false,"error":"no launch"}` + "\n"
+		}
+		return happy(r)
+	})
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1", "--keep", "--launch"), 1, e)
+	if l := e.errLines(); len(l) != 1 || !strings.HasPrefix(l[0], "error: launch:") {
+		t.Fatalf("%q", e.errb)
+	}
+	if first := assertKeptLast(t, e, e.out.String()); first != "installed: com.example.app" {
+		t.Fatalf("%q", e.out)
+	}
+}
+
+func TestKeepAppIPARemovalFailure(t *testing.T) {
+	e := newEnv(t, happy)
+	e.a.removeFile = func(string) error { return errors.New("busy") }
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1", "--keep"), 1, e)
+	if l := e.errLines(); len(l) != 1 || l[0] != "error: decrypt: busy" {
+		t.Fatalf("%q", e.errb)
+	}
+	if strings.Contains(e.out.String(), "kept:") || len(e.cacheEntries(t)) != 0 {
+		t.Fatal(e.out, e.cacheEntries(t))
+	}
+}
+
+func TestKeepSelectAndDownloadFailureKeepNothing(t *testing.T) {
+	e := newEnv(t, happy)
+	e.as.lookupErr = store.ErrAppNotFound
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1", "--keep"), 1, e)
+	if strings.Contains(e.out.String(), "kept:") || len(e.cacheEntries(t)) != 0 {
+		t.Fatal(e.out, e.cacheEntries(t))
+	}
+	e = newEnv(t, happy)
+	e.as.downloadFn = func(appstore.DownloadInput) error { return errors.New("net down") }
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1", "--keep"), 1, e)
 	if strings.Contains(e.out.String(), "kept:") || len(e.cacheEntries(t)) != 0 {
 		t.Fatal(e.out, e.cacheEntries(t))
 	}
@@ -370,6 +449,29 @@ func TestKeepFailure(t *testing.T) {
 	}
 	if strings.Contains(e.out.String(), "kept:") || len(e.cacheEntries(t)) != 0 {
 		t.Fatal(e.out, e.cacheEntries(t))
+	}
+}
+
+func TestKeepFailureAfterStepFailure(t *testing.T) {
+	for _, c := range []struct{ marker, step string }{{`"t":"push"`, "push"}, {"apps.install", "install"}} {
+		t.Run(c.step, func(t *testing.T) {
+			e := newEnv(t, func(r string) string {
+				if strings.Contains(r, c.marker) {
+					return `{"ok":false,"error":"nope"}` + "\n"
+				}
+				return happy(r)
+			})
+			e.a.keep = func(*cache.Cache) (string, error) { return "", errors.New("rename failed") }
+			wantExit(t, e.run("install", "com.example.app", "--vm", "v1", "--keep"), 1, e)
+			l := e.errLines()
+			if len(l) != 2 || !strings.HasPrefix(l[0], "error: "+c.step+":") ||
+				!strings.HasPrefix(l[1], "error: cache: cannot keep ") || !strings.HasSuffix(l[1], ": rename failed") {
+				t.Fatalf("%q", e.errb)
+			}
+			if strings.Contains(e.out.String(), "kept:") || len(e.cacheEntries(t)) != 0 {
+				t.Fatal(e.out, e.cacheEntries(t))
+			}
+		})
 	}
 }
 

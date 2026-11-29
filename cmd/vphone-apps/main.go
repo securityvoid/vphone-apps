@@ -73,6 +73,7 @@ type app struct {
 	openStore       func() (Store, error) // read-only; creates nothing (doctor)
 	newCache        func() (*cache.Cache, error)
 	keep            func(*cache.Cache) (string, error)
+	removeFile      func(string) error
 	modelDir        func() (string, error)
 	decrypt         func(fairplay.DecryptOptions) (fairplay.DecryptResult, error)
 	dialVM          func(name string, timeout time.Duration) (*vm.Machine, error)
@@ -98,6 +99,7 @@ func newApp() *app {
 		prompt:          &ttyPrompter{in: os.Stdin, out: os.Stderr},
 		newCache:        cache.New,
 		keep:            (*cache.Cache).Keep,
+		removeFile:      os.Remove,
 		modelDir:        models.Dir,
 		decrypt:         fairplay.DecryptIPA,
 		dialVM:          vm.DialWithTimeout,

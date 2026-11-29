@@ -114,7 +114,7 @@ func (c *Cache) Commit(name string) error {
 }
 
 // Keep renames the run directory to kept-*, leaving only app.decrypted.ipa,
-// and returns that file's path. Call it only when the whole command succeeded.
+// and returns that file's path. Call it only after decrypt succeeded and app.ipa was removed.
 func (c *Cache) Keep() (string, error) {
 	if c.kept {
 		return "", errors.New("already kept")

@@ -271,10 +271,11 @@ func newEnv(t *testing.T, handle func(string) string) *testEnv {
 			s.PurchaseTimeout, s.DownloadTimeout = e.purchaseTO, e.downloadTO
 			return s, nil
 		},
-		openStore: func() (Store, error) { return store.NewWithCreds(e.as, e.ring), nil },
-		newCache:  func() (*cache.Cache, error) { return cache.NewIn(e.cache) },
-		keep:      (*cache.Cache).Keep,
-		modelDir:  func() (string, error) { return e.models, nil },
+		openStore:  func() (Store, error) { return store.NewWithCreds(e.as, e.ring), nil },
+		newCache:   func() (*cache.Cache, error) { return cache.NewIn(e.cache) },
+		keep:       (*cache.Cache).Keep,
+		removeFile: os.Remove,
+		modelDir:   func() (string, error) { return e.models, nil },
 		decrypt: func(o fairplay.DecryptOptions) (fairplay.DecryptResult, error) {
 			e.steps = append(e.steps, "decrypt")
 			return e.decryptFn(o)

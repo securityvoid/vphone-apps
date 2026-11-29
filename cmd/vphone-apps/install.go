@@ -24,7 +24,7 @@ flags:
   --vm <name>          target VM (required)
   --purchase           acquire a license first if the app is not owned
   --keep-account-data  keep Apple account data in the decrypted IPA
-  --keep               keep the decrypted IPA and print its path
+  --keep               keep the decrypted IPA if decrypt succeeds, even when a later step fails, and print its path
   --launch             launch the app after installing
 Exit codes: 0 success, 1 failure, 2 usage error.
 `
@@ -134,37 +134,39 @@ func (a *app) run(ctx context.Context, o *installOpts) (*cache.Cache, *failure) 
 		return c, f
 	}
 
-	// 5. Push.
-	pr.step("Copying to VM")
-	if f := a.push(ctx, m, decrypted, guest); f != nil {
+	// 5-7. Push, install, launch. With --keep the decrypted IPA is kept
+	// whatever happens from here on.
+	f = a.deliver(ctx, o, m, decrypted, guest, pr)
+	if !o.keep {
 		return c, f
 	}
+	path, err := a.keep(c)
+	if err != nil {
+		if f != nil {
+			a.report(f)
+		}
+		return c, fail("cache", "cannot keep %s: %s", c.Dir(), err.Error())
+	}
+	pr.done()
+	fmt.Fprintf(a.stdout, "kept: %s\n", path)
+	return c, f
+}
 
-	// 6. Install.
+func (a *app) deliver(ctx context.Context, o *installOpts, m *vm.Machine, decrypted, guest string, pr *stepDisplay) *failure {
+	pr.step("Copying to VM")
+	if f := a.push(ctx, m, decrypted, guest); f != nil {
+		return f
+	}
 	pr.step("Installing")
 	bundleID, f := a.appsInstall(ctx, m, guest, pr)
 	if f != nil {
-		return c, f
+		return f
 	}
-
-	// 7. Launch.
 	if o.launch {
 		pr.step("Launching")
-		if f := a.appsLaunch(ctx, m, bundleID, pr); f != nil {
-			return c, f
-		}
+		return a.appsLaunch(ctx, m, bundleID, pr)
 	}
-
-	// 8. Keep.
-	if o.keep {
-		path, err := a.keep(c)
-		if err != nil {
-			return c, fail("cache", "cannot keep %s: %s", c.Dir(), err.Error())
-		}
-		pr.done()
-		fmt.Fprintf(a.stdout, "kept: %s\n", path)
-	}
-	return c, nil
+	return nil
 }
 
 // checkVM dials the VM (timeout <= 0 means the vm package default).
@@ -241,7 +243,10 @@ func (a *app) decryptStep(ctx context.Context, c *cache.Cache, ipa string, keepA
 	if err := c.Commit("app.decrypted.ipa"); err != nil {
 		return "", fail("decrypt", "%s", err.Error())
 	}
-	_ = os.Remove(ipa)
+	if err := a.removeFile(ipa); err != nil {
+		_ = os.Remove(out)
+		return "", fail("decrypt", "%s", err.Error())
+	}
 	return out, nil
 }
 

@@ -126,7 +126,7 @@ flags:
   --vm <name>          target VM (required)
   --purchase           acquire a license first if the app is not owned
   --keep-account-data  keep Apple account data in the decrypted IPA
-  --keep               keep the decrypted IPA and print its path
+  --keep               keep the decrypted IPA if decrypt succeeds, even when a later step fails, and print its path
   --launch             launch the app after installing
 Exit codes: 0 success, 1 failure, 2 usage error.
 `

@@ -34,11 +34,14 @@ func TestMain(m *testing.M) {
 
 func helperMain() int {
 	mark := os.Getenv("VPA_MARK")
+	keep := os.Getenv("VPA_MODE") == "keep"
 	as := &fakeAS{searchRes: []appstore.App{appFoo}, lookupApp: appFoo}
-	as.downloadFn = func(in appstore.DownloadInput) error {
-		os.WriteFile(in.OutputPath, []byte("partial"), 0o600)
-		os.WriteFile(mark, nil, 0o600)
-		select {} // a download that never finishes and ignores ctx
+	if !keep {
+		as.downloadFn = func(in appstore.DownloadInput) error {
+			os.WriteFile(in.OutputPath, []byte("partial"), 0o600)
+			os.WriteFile(mark, nil, 0o600)
+			select {} // a download that never finishes and ignores ctx
+		}
 	}
 	a := newApp()
 	a.newStore = func() (Store, error) { return store.NewWithAppStore(as), nil }
@@ -46,49 +49,91 @@ func helperMain() int {
 	a.dialVM = func(n string, d time.Duration) (*vm.Machine, error) {
 		return vm.DialInWithTimeout(os.Getenv("VPA_ROOT"), n, d)
 	}
+	args := []string{"install", "com.example.app", "--vm", "v1"}
+	if keep {
+		a.modelDir = func() (string, error) { return os.Getenv("VPA_MODELS"), nil }
+		a.guestPath = func() (string, error) { return guestPath, nil }
+		a.externalVersion = func(string) (string, bool) { return "1", true }
+		a.decrypt = func(o fairplay.DecryptOptions) (fairplay.DecryptResult, error) {
+			if err := os.WriteFile(o.OutputPath, []byte("decrypted"), 0o644); err != nil {
+				return fairplay.DecryptResult{}, err
+			}
+			os.WriteFile(mark, nil, 0o600)
+			return fairplay.DecryptResult{}, os.WriteFile(o.ReportPath, []byte("{}"), 0o600)
+		}
+		args = append(args, "--keep")
+	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	return run(a, ctx, []string{"install", "com.example.app", "--vm", "v1"})
+	return run(a, ctx, args)
+}
+
+// spawnAndSignal re-executes the test binary as the helper, waits for its
+// mark file, delivers sig, and returns stdout/stderr after checking exit 1.
+func spawnAndSignal(t *testing.T, sig syscall.Signal, settle time.Duration, env ...string) (stdout, stderr string) {
+	t.Helper()
+	mark := filepath.Join(t.TempDir(), "mark")
+	cmd := exec.Command(os.Args[0], "-test.run=NoSuchTest")
+	cmd.Env = append(append(os.Environ(), "VPA_HELPER=1", "VPA_MARK="+mark), env...)
+	var so, se strings.Builder
+	cmd.Stdout, cmd.Stderr = &so, &se
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		if _, err := os.Stat(mark); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			cmd.Process.Kill()
+			t.Fatal("helper never reached its blocking step")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(settle)
+	cmd.Process.Signal(sig)
+	done := make(chan error, 1)
+	go func() { done <- cmd.Wait() }()
+	select {
+	case err := <-done:
+		var ee *exec.ExitError
+		if !errors.As(err, &ee) || ee.ExitCode() != 1 {
+			t.Fatalf("exit: %v\n%s", err, se.String())
+		}
+	case <-time.After(5 * time.Second):
+		cmd.Process.Kill()
+		t.Fatal("did not exit after signal")
+	}
+	return so.String(), se.String()
+}
+
+func TestInstallKeepInterrupt(t *testing.T) {
+	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
+		t.Run(sig.String(), func(t *testing.T) {
+			e := newEnv(t, func(r string) string {
+				if strings.Contains(r, `"t":"push"`) {
+					return "" // never replies
+				}
+				return happy(r)
+			})
+			stdout, stderr := spawnAndSignal(t, sig, 300*time.Millisecond, "VPA_MODE=keep",
+				"VPA_CACHE="+e.cache, "VPA_ROOT="+e.srv.root, "VPA_MODELS="+e.models)
+			if !strings.Contains(stderr, "error: push: interrupted\n"+stagedHint) {
+				t.Fatalf("stderr %q", stderr)
+			}
+			assertKeptLast(t, e, stdout)
+		})
+	}
 }
 
 func TestInstallInterrupt(t *testing.T) {
 	for _, sig := range []syscall.Signal{syscall.SIGINT, syscall.SIGTERM} {
 		t.Run(sig.String(), func(t *testing.T) {
 			e := newEnv(t, happy)
-			mark := filepath.Join(t.TempDir(), "mark")
-			cmd := exec.Command(os.Args[0], "-test.run=NoSuchTest")
-			cmd.Env = append(os.Environ(), "VPA_HELPER=1", "VPA_MARK="+mark, "VPA_CACHE="+e.cache, "VPA_ROOT="+e.srv.root)
-			var stderr strings.Builder
-			cmd.Stderr = &stderr
-			if err := cmd.Start(); err != nil {
-				t.Fatal(err)
-			}
-			deadline := time.Now().Add(10 * time.Second)
-			for {
-				if _, err := os.Stat(mark); err == nil {
-					break
-				}
-				if time.Now().After(deadline) {
-					cmd.Process.Kill()
-					t.Fatal("helper never reached download")
-				}
-				time.Sleep(10 * time.Millisecond)
-			}
-			cmd.Process.Signal(sig)
-			done := make(chan error, 1)
-			go func() { done <- cmd.Wait() }()
-			select {
-			case err := <-done:
-				var ee *exec.ExitError
-				if !errors.As(err, &ee) || ee.ExitCode() != 1 {
-					t.Fatalf("exit: %v\n%s", err, stderr.String())
-				}
-			case <-time.After(5 * time.Second):
-				cmd.Process.Kill()
-				t.Fatal("did not exit after signal")
-			}
-			if want := installing + "[1/4] Downloading\nerror: download: interrupted\n"; stderr.String() != want {
-				t.Fatalf("stderr %q", stderr.String())
+			_, stderr := spawnAndSignal(t, sig, 0, "VPA_CACHE="+e.cache, "VPA_ROOT="+e.srv.root)
+			if want := installing + "[1/4] Downloading\nerror: download: interrupted\n"; stderr != want {
+				t.Fatalf("stderr %q", stderr)
 			}
 			if es := e.cacheEntries(t); len(es) != 0 {
 				t.Fatalf("leftovers %v", es)
