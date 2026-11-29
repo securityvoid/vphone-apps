@@ -52,7 +52,7 @@ func TestStepDisplayTTY(t *testing.T) {
 func TestInstallTTYProgress(t *testing.T) {
 	e := newEnv(t, happy)
 	e.a.stderrTTY = true
-	wantExit(t, e.run("install", "Foo", "--vm", "v1"), 0, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 0, e)
 	got := e.errb.String()
 	if !strings.HasPrefix(got, "Installing: Foo (com.example.app) 1.2.3\n\r\x1b[K[1/4] Downloading\n") ||
 		!strings.Contains(got, "[4/4] Installing\n") || !strings.HasSuffix(got, "\n") || e.out.String() != "installed: com.example.app\n" {
@@ -62,7 +62,7 @@ func TestInstallTTYProgress(t *testing.T) {
 
 func TestInstallLaunchSteps(t *testing.T) {
 	e := newEnv(t, happy)
-	wantExit(t, e.run("install", "Foo", "--vm", "v1", "--launch"), 0, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1", "--launch"), 0, e)
 	if !strings.HasSuffix(e.errb.String(), "[4/5] Installing\n[5/5] Launching\n") {
 		t.Fatalf("%q", e.errb)
 	}
@@ -146,7 +146,7 @@ func TestInstallTTYDownloadBar(t *testing.T) {
 		}
 		return os.WriteFile(in.OutputPath, []byte("encrypted"), 0o644)
 	}
-	wantExit(t, e.run("install", "Foo", "--vm", "v1"), 0, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 0, e)
 	if want := frame(true, 1, 4, "Downloading", 12, "40%"); !strings.Contains(e.errb.String(), want) {
 		t.Fatalf("no %q in %q", want, e.errb)
 	}
@@ -164,7 +164,7 @@ func TestInstallTTYClosesBarBeforeStdout(t *testing.T) {
 	e.a.stderrTTY = true
 	var b bytes.Buffer
 	e.a.stdout, e.a.stderr = &b, &b
-	wantExit(t, e.run("install", "Foo", "--vm", "v1", "--launch", "--keep"), 0, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1", "--launch", "--keep"), 0, e)
 	got := b.String()
 	for _, want := range []string{
 		frame(true, 4, 5, "Installing", 30, "100%") + "\ninstalled: com.example.app\nupgraded: yes\n\r\x1b[K[5/5] Launching\n",
@@ -189,7 +189,7 @@ func TestInstallTTYFailureClosesBar(t *testing.T) {
 		e := newEnv(t, happy)
 		e.a.stderrTTY = true
 		e.as.downloadFn = func(appstore.DownloadInput) error { return errors.New("network down") }
-		wantExit(t, e.run("install", "Foo", "--vm", "v1"), 1, e)
+		wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
 		wantErr(t, e, first+"\nerror: download: network down\n")
 	})
 	t.Run("interrupt", func(t *testing.T) {
@@ -200,7 +200,7 @@ func TestInstallTTYFailureClosesBar(t *testing.T) {
 		e.as.downloadFn = func(appstore.DownloadInput) error { <-release; return nil }
 		ctx, cancel := context.WithCancel(context.Background())
 		cancelSoon(cancel)
-		within2s(t, func() { wantExit(t, e.runCtx(ctx, "install", "Foo", "--vm", "v1"), 1, e) })
+		within2s(t, func() { wantExit(t, e.runCtx(ctx, "install", "com.example.app", "--vm", "v1"), 1, e) })
 		wantErr(t, e, first+"\nerror: download: interrupted\n")
 	})
 }

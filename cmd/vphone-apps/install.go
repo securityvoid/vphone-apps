@@ -18,11 +18,9 @@ import (
 	"github.com/securityvoid/vphone-apps/internal/vm"
 )
 
-const installUsage = `usage: vphone-apps install <term...> --vm <name> [flags]
-       vphone-apps install --id <bundleId> --vm <name> [flags]
+const installUsage = `usage: vphone-apps install <bundleId> --vm <name> [flags]
 
 flags:
-  --id <bundleId>      install the app with exactly this bundle id
   --vm <name>          target VM (required)
   --purchase           acquire a license first if the app is not owned
   --keep-account-data  keep Apple account data in the decrypted IPA
@@ -32,7 +30,7 @@ Exit codes: 0 success, 1 failure, 2 usage error.
 `
 
 type installOpts struct {
-	id, vmName, term                string
+	id, vmName                      string
 	purchase, keepAccountData, keep bool
 	launch                          bool
 }
@@ -40,7 +38,6 @@ type installOpts struct {
 func (a *app) install(ctx context.Context, args []string) int {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	var o installOpts
-	fs.StringVar(&o.id, "id", "", "")
 	fs.StringVar(&o.vmName, "vm", "", "")
 	fs.BoolVar(&o.purchase, "purchase", false, "")
 	fs.BoolVar(&o.keepAccountData, "keep-account-data", false, "")
@@ -52,17 +49,15 @@ func (a *app) install(ctx context.Context, args []string) int {
 	}
 	set := map[string]bool{}
 	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
-	o.term = joinTerm(words)
 	switch {
-	case set["id"] && o.id == "":
-		return a.usageError(installUsage, "--id needs a value")
-	case set["id"] && len(words) > 0:
-		return a.usageError(installUsage, "--id and a search term are mutually exclusive")
-	case !set["id"] && o.term == "":
-		return a.usageError(installUsage, "missing search term")
+	case len(words) == 0 || (len(words) == 1 && strings.TrimSpace(words[0]) == ""):
+		return a.usageError(installUsage, "missing bundle id")
+	case len(words) > 1:
+		return a.usageError(installUsage, "expected one bundle id")
 	case !set["vm"]:
 		return a.usageError(installUsage, "--vm is required")
 	}
+	o.id = strings.TrimSpace(words[0])
 
 	rc := 0
 	c, f := a.run(ctx, &o)
@@ -190,33 +185,19 @@ func (a *app) selectApp(ctx context.Context, st Store, o *installOpts) (appstore
 	var app appstore.App
 	noMatch := false
 	f := bounded(ctx, a.to.Select, "select", func(cx context.Context) error {
-		if o.id != "" {
-			got, err := st.Lookup(cx, o.id)
-			if errors.Is(err, store.ErrAppNotFound) || (err == nil && got.BundleID != o.id) {
-				noMatch = true
-				return nil
-			}
-			app = got
-			return err
-		}
-		res, err := st.Search(cx, o.term, searchLimit)
-		if err != nil {
-			return err
-		}
-		if len(res) == 0 {
+		got, err := st.Lookup(cx, o.id)
+		if errors.Is(err, store.ErrAppNotFound) || (err == nil && got.BundleID != o.id) {
 			noMatch = true
 			return nil
 		}
-		app = res[0]
-		return nil
+		app = got
+		return err
 	})
 	switch {
 	case f != nil:
 		return app, f
-	case noMatch && o.id != "":
-		return app, fail("select", "no app with bundle id %s", o.id)
 	case noMatch:
-		return app, fail("select", `no results for "%s"`, o.term)
+		return app, fail("select", "no app with bundle id %s", clean(o.id)).hint("find the bundle id with vphone-apps search <term>")
 	}
 	return app, nil
 }

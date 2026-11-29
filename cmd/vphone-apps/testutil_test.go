@@ -39,6 +39,7 @@ type fakeAS struct {
 	searchLim   int64
 	lookupApp   appstore.App
 	lookupErr   error
+	lookupID    string
 	purchase    func() error
 	downloadFn  func(in appstore.DownloadInput) error
 	sinfErr     error
@@ -88,6 +89,7 @@ func (f *fakeAS) Search(in appstore.SearchInput) (appstore.SearchOutput, error) 
 }
 func (f *fakeAS) Lookup(in appstore.LookupInput) (appstore.LookupOutput, error) {
 	f.rec("lookup")
+	f.lookupID = in.BundleID
 	if f.lookupBlock != nil {
 		<-f.lookupBlock
 	}

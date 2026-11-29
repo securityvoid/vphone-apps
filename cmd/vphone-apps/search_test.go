@@ -20,7 +20,7 @@ func TestSearchResults(t *testing.T) {
 	if e.out.String() != want {
 		t.Fatalf("got %q", e.out)
 	}
-	if e.errb.String() != "Install one with: vphone-apps install --id <ID> --vm <name>\n" {
+	if e.errb.String() != "Install one with: vphone-apps install <ID> --vm <name>\n" {
 		t.Fatalf("hint %q", e.errb)
 	}
 }

@@ -22,7 +22,7 @@ const checkHint = "hint: check the guest app list before re-running\n"
 
 func TestInstallSuccess(t *testing.T) {
 	e := newEnv(t, happy)
-	wantExit(t, e.run("install", "Foo", "--vm", "v1"), 0, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 0, e)
 	want := "installed: com.example.app\n"
 	wantSteps := "Installing: Foo (com.example.app) 1.2.3\n[1/4] Downloading\n[2/4] Decrypting\n[3/4] Copying to VM\n[4/4] Installing\n"
 	if e.out.String() != want || e.errb.String() != wantSteps {
@@ -34,7 +34,7 @@ func TestInstallSuccess(t *testing.T) {
 	if e.steps[0] != "vm" {
 		t.Fatal("VM check must come first", e.steps)
 	}
-	if e.as.callList() != "search,download,sinf" {
+	if e.as.callList() != "lookup,download,sinf" {
 		t.Fatal(e.as.callList())
 	}
 	reqs := e.srv.requests()
@@ -51,7 +51,7 @@ func TestInstallUpgradedAndLaunch(t *testing.T) {
 		}
 		return happy(r)
 	})
-	wantExit(t, e.run("install", "Foo", "--vm", "v1", "--launch"), 0, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1", "--launch"), 0, e)
 	want := "installed: com.example.app\nupgraded: yes\nlaunched: com.example.app pid 4242\n"
 	if e.out.String() != want {
 		t.Fatalf("%q", e.out)
@@ -76,7 +76,7 @@ func TestLaunchFailures(t *testing.T) {
 			}
 			return happy(r)
 		})
-		wantExit(t, e.run("install", "Foo", "--vm", "v1", "--launch"), 1, e)
+		wantExit(t, e.run("install", "com.example.app", "--vm", "v1", "--launch"), 1, e)
 		if !strings.Contains(e.out.String(), "installed: com.example.app") || strings.Contains(e.out.String(), "launched:") {
 			t.Errorf("%s: out %q", name, e.out)
 		}
@@ -86,59 +86,69 @@ func TestLaunchFailures(t *testing.T) {
 	}
 }
 
+const selectHint = "hint: find the bundle id with vphone-apps search <term>\n"
+
+func TestSelectPadded(t *testing.T) {
+	e := newEnv(t, happy)
+	wantExit(t, e.run("install", " com.example.none ", "--vm", "v1"), 1, e)
+	wantErr(t, e, "error: select: no app with bundle id com.example.none\n"+selectHint)
+	if e.as.lookupID != "com.example.none" {
+		t.Fatalf("lookup got %q", e.as.lookupID)
+	}
+}
+
 func TestSelect(t *testing.T) {
 	e := newEnv(t, happy)
-	wantExit(t, e.run("install", "--id", "com.example.app", "--vm", "v1"), 0, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 0, e)
 	if !strings.HasPrefix(e.errb.String(), "Installing: Foo (com.example.app) 1.2.3\n") || !strings.Contains(e.as.callList(), "lookup") {
 		t.Fatal(e.out, e.as.callList())
 	}
 
 	e = newEnv(t, happy)
 	e.as.lookupErr = appstore.ErrAppNotFound
-	wantExit(t, e.run("install", "--id", "com.example.none", "--vm", "v1"), 1, e)
-	wantErr(t, e, "error: select: no app with bundle id com.example.none\n")
+	wantExit(t, e.run("install", "com.example.none", "--vm", "v1"), 1, e)
+	wantErr(t, e, "error: select: no app with bundle id com.example.none\n"+selectHint)
+	if strings.Contains(e.as.callList(), "download") || strings.Contains(e.as.callList(), "purchase") {
+		t.Fatal("download/purchase after failed select")
+	}
 
 	e = newEnv(t, happy)
 	e.as.lookupApp = appstore.App{BundleID: "com.example.other"}
-	wantExit(t, e.run("install", "--id", "com.example.app", "--vm", "v1"), 1, e)
-	wantErr(t, e, "error: select: no app with bundle id com.example.app\n")
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
+	wantErr(t, e, "error: select: no app with bundle id com.example.app\n"+selectHint)
 
-	e = newEnv(t, happy)
-	e.as.searchRes = nil
-	wantExit(t, e.run("install", "nothing", "--vm", "v1"), 1, e)
-	wantErr(t, e, "error: select: no results for \"nothing\"\n")
-	if strings.Contains(e.as.callList(), "download") {
-		t.Fatal("download after failed select")
+	if strings.Contains(e.as.callList(), "download") || strings.Contains(e.as.callList(), "purchase") {
+		t.Fatal("download/purchase after failed select")
 	}
 }
 
 func TestVMChecks(t *testing.T) {
 	e := newEnv(t, happy)
-	wantExit(t, e.run("install", "Foo", "--vm", "nope"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "nope"), 1, e)
 	wantErr(t, e, "error: vm: no such VM\nhint: create it with vphone-cli vm create\n")
 	if e.as.callList() != "" {
 		t.Fatal("network before VM check")
 	}
 	for _, n := range []string{"", ".", "a/b", "../x", strings.Repeat("a", 65)} {
 		e = newEnv(t, happy)
-		wantExit(t, e.run("install", "Foo", "--vm", n), 1, e)
+		wantExit(t, e.run("install", "com.example.app", "--vm", n), 1, e)
 		wantErr(t, e, "error: vm: invalid VM name\n")
 	}
 	// Refused connection.
 	e = newEnv(t, happy)
 	e.a.dialVM = func(string, time.Duration) (*vm.Machine, error) { return nil, vm.ErrNotRunning }
-	wantExit(t, e.run("install", "Foo", "--vm", "v1"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
 	wantErr(t, e, "error: vm: VM is not running\nhint: start the VM, then re-run\n")
 	e = newEnv(t, happy)
 	e.a.dialVM = func(string, time.Duration) (*vm.Machine, error) { return nil, vm.ErrDialTimeout }
-	wantExit(t, e.run("install", "Foo", "--vm", "v1"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
 	wantErr(t, e, "error: vm: timed out connecting\n")
 }
 
 func TestGuestPathFailure(t *testing.T) {
 	e := newEnv(t, happy)
 	e.a.guestPath = func() (string, error) { return "", errors.New("rand broke") }
-	wantExit(t, e.run("install", "Foo", "--vm", "v1"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
 	wantErr(t, e, "error: push: rand broke\n")
 	if len(e.steps) != 0 || len(e.srv.requests()) != 0 {
 		t.Fatal("connection made")
@@ -148,7 +158,7 @@ func TestGuestPathFailure(t *testing.T) {
 func TestDecryptMissingModel(t *testing.T) {
 	e := newEnv(t, happy)
 	e.models = t.TempDir()
-	wantExit(t, e.run("install", "Foo", "--vm", "v1"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
 	wantStepErr(t, e, 2, "error: decrypt: no unfairplay model\nhint: run vphone-apps setup\n")
 	if got := e.cacheEntries(t); len(got) != 0 {
 		t.Fatal(got)
@@ -163,7 +173,7 @@ func TestDecryptOptionsAndFailures(t *testing.T) {
 		os.WriteFile(o.OutputPath, []byte("partial"), 0o644)
 		return fairplay.DecryptResult{}, errors.New("decrypt broke")
 	}
-	wantExit(t, e.run("install", "Foo", "--vm", "v1", "--keep"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1", "--keep"), 1, e)
 	wantStepErr(t, e, 2, "error: decrypt: decrypt broke\n")
 	if !got.StripAccountData || got.ModelPath != e.models || !strings.HasSuffix(got.OutputPath, "app.decrypted.ipa.part") {
 		t.Fatalf("%+v", got)
@@ -178,7 +188,7 @@ func TestDecryptOptionsAndFailures(t *testing.T) {
 		os.WriteFile(o.OutputPath, nil, 0o644)
 		return fairplay.DecryptResult{}, nil
 	}
-	wantExit(t, e.run("install", "Foo", "--vm", "v1", "--keep-account-data"), 0, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1", "--keep-account-data"), 0, e)
 	if got.StripAccountData {
 		t.Fatal("--keep-account-data must not strip")
 	}
@@ -198,7 +208,7 @@ func TestDecryptCancelledMidWrite(t *testing.T) {
 	}
 	go func() { <-started; cancel() }()
 	t0 := time.Now()
-	wantExit(t, e.runCtx(ctx, "install", "Foo", "--vm", "v1"), 1, e)
+	wantExit(t, e.runCtx(ctx, "install", "com.example.app", "--vm", "v1"), 1, e)
 	wantStepErr(t, e, 2, "error: decrypt: interrupted\n")
 	if time.Since(t0) > 2*time.Second || len(e.cacheEntries(t)) != 0 {
 		t.Fatal("slow or leftovers", e.cacheEntries(t))
@@ -226,7 +236,7 @@ func TestAppsInstallFailures(t *testing.T) {
 			}
 			return happy(r)
 		})
-		wantExit(t, e.run("install", "Foo", "--vm", "v1"), 1, e)
+		wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
 		if c.want != "" {
 			wantStepErr(t, e, 4, c.want)
 		} else if l := e.errLines(); len(l) != 1 || !strings.HasPrefix(l[0], "error: install: ") {
@@ -246,7 +256,7 @@ func TestAppsInstallTimeout(t *testing.T) {
 		return happy(r)
 	})
 	e.a.to.Install = 50 * time.Millisecond
-	wantExit(t, e.run("install", "Foo", "--vm", "v1"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
 	wantStepErr(t, e, 4, "error: install: timed out after 50ms; the install may still be running in the guest\n"+checkHint)
 	if defaultTimeouts().Install != 200*time.Second {
 		t.Fatal("default deadline must print 200s")
@@ -261,7 +271,7 @@ func TestPushFailures(t *testing.T) {
 			}
 			return happy(r)
 		})
-		wantExit(t, e.run("install", "Foo", "--vm", "v1"), 1, e)
+		wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
 		if l := e.errLines(); len(l) != 1 || !strings.HasPrefix(l[0], "error: push: ") || !strings.HasSuffix(e.errb.String(), stagedHint) {
 			t.Errorf("%s: %q", name, e.errb)
 		}
@@ -272,14 +282,14 @@ func TestPushFailures(t *testing.T) {
 		}
 		return happy(r)
 	})
-	wantExit(t, e.run("install", "Foo", "--vm", "v1"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
 	wantStepErr(t, e, 3, "error: push: disk full\n"+stagedHint)
 }
 
 func TestDownloadFailureNotRetried(t *testing.T) {
 	e := newEnv(t, happy)
 	e.as.downloadFn = func(appstore.DownloadInput) error { return errors.New("network down") }
-	wantExit(t, e.run("install", "Foo", "--vm", "v1"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
 	wantStepErr(t, e, 1, "error: download: network down\n")
 	if n := strings.Count(e.as.callList(), "download"); n != 1 {
 		t.Fatalf("download called %d times", n)
@@ -292,26 +302,26 @@ func TestDownloadFailureNotRetried(t *testing.T) {
 func TestUnownedApp(t *testing.T) {
 	e := newEnv(t, happy)
 	e.as.downloadFn = func(appstore.DownloadInput) error { return appstore.ErrLicenseRequired }
-	wantExit(t, e.run("install", "Foo", "--vm", "v1"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
 	wantStepErr(t, e, 1, "error: download: app not owned\nhint: re-run with --purchase\n")
 }
 
 func TestPurchaseFlow(t *testing.T) {
 	e := newEnv(t, happy)
 	e.as.purchase = func() error { return appstore.ErrLicenseAlreadyExists }
-	wantExit(t, e.run("install", "Foo", "--vm", "v1", "--purchase"), 0, e)
-	if e.as.callList() != "search,purchase,download,sinf" {
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1", "--purchase"), 0, e)
+	if e.as.callList() != "lookup,purchase,download,sinf" {
 		t.Fatal(e.as.callList())
 	}
 	e = newEnv(t, happy)
 	e.as.purchase = func() error { return errors.New("card declined") }
-	wantExit(t, e.run("install", "Foo", "--vm", "v1", "--purchase"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1", "--purchase"), 1, e)
 	wantStepErr(t, e, 1, "error: download: card declined\n")
 }
 
 func TestKeep(t *testing.T) {
 	e := newEnv(t, happy)
-	wantExit(t, e.run("install", "Foo", "--vm", "v1", "--keep", "--launch"), 0, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1", "--keep", "--launch"), 0, e)
 	lines := strings.Split(strings.TrimSpace(e.out.String()), "\n")
 	last := lines[len(lines)-1]
 	if !strings.HasPrefix(last, "kept: ") {
@@ -331,7 +341,7 @@ func TestKeep(t *testing.T) {
 	}
 
 	e = newEnv(t, happy)
-	wantExit(t, e.run("install", "Foo", "--vm", "v1"), 0, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 0, e)
 	if strings.Contains(e.out.String(), "kept:") {
 		t.Fatal("kept without --keep")
 	}
@@ -344,7 +354,7 @@ func TestKeepWithPushFailureKeepsNothing(t *testing.T) {
 		}
 		return happy(r)
 	})
-	wantExit(t, e.run("install", "Foo", "--vm", "v1", "--keep"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1", "--keep"), 1, e)
 	wantStepErr(t, e, 3, "error: push: nope\n"+stagedHint)
 	if strings.Contains(e.out.String(), "kept:") || len(e.cacheEntries(t)) != 0 {
 		t.Fatal(e.out, e.cacheEntries(t))
@@ -354,7 +364,7 @@ func TestKeepWithPushFailureKeepsNothing(t *testing.T) {
 func TestKeepFailure(t *testing.T) {
 	e := newEnv(t, happy)
 	e.a.keep = func(c *cache.Cache) (string, error) { return "", errors.New("rename failed") }
-	wantExit(t, e.run("install", "Foo", "--vm", "v1", "--keep"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1", "--keep"), 1, e)
 	if l := e.errLines(); len(l) != 1 || !strings.HasPrefix(l[0], "error: cache: cannot keep ") || !strings.HasSuffix(l[0], ": rename failed") {
 		t.Fatalf("%q", e.errb)
 	}
@@ -376,7 +386,7 @@ func TestCleanupFailure(t *testing.T) {
 		os.WriteFile(o.OutputPath, []byte("d"), 0o644)
 		return fairplay.DecryptResult{}, os.WriteFile(o.ReportPath, nil, 0o600)
 	}
-	wantExit(t, e.run("install", "Foo", "--vm", "v1"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
 	l := e.errLines()
 	if len(l) != 1 || !strings.HasPrefix(l[0], "error: cleanup: ") || !strings.Contains(e.errb.String(), "hint: delete ") {
 		t.Fatalf("%q", e.errb)
@@ -387,15 +397,15 @@ func TestCacheSymlinkRefused(t *testing.T) {
 	e := newEnv(t, happy)
 	real := t.TempDir()
 	os.Symlink(real, e.cache)
-	wantExit(t, e.run("install", "Foo", "--vm", "v1"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
 	wantErr(t, e, "error: cache: "+e.cache+" is a symlink or not owned by you\nhint: remove it and re-run\n")
 }
 
 func TestEvilBundleIDWritesNothingOutside(t *testing.T) {
 	e := newEnv(t, happy)
-	e.as.searchRes = []appstore.App{{Name: "x", BundleID: "../../evil", Version: "1"}}
+	e.as.lookupApp = appstore.App{Name: "x", BundleID: "../../evil", Version: "1"}
 	parent := filepath.Dir(e.cache)
-	wantExit(t, e.run("install", "x", "--vm", "v1"), 0, e)
+	wantExit(t, e.run("install", "../../evil", "--vm", "v1"), 0, e)
 	if _, err := os.Stat(filepath.Join(parent, "evil")); err == nil {
 		t.Fatal("file outside run dir")
 	}
@@ -416,7 +426,7 @@ func TestSanitizedGuestError(t *testing.T) {
 			}
 			return happy(r)
 		})
-		args := []string{"install", "Foo", "--vm", "v1"}
+		args := []string{"install", "com.example.app", "--vm", "v1"}
 		if withLaunch {
 			args = append(args, "--launch")
 		}
@@ -450,22 +460,13 @@ func TestStepTimeouts(t *testing.T) {
 		wantExit(t, e.run("search", "x"), 1, e)
 		wantErr(t, e, "error: search: timed out after 50ms\n")
 	})
-	t.Run("select term", func(t *testing.T) {
+	t.Run("select", func(t *testing.T) {
 		e := newEnv(t, happy)
 		stop, ch := block(t)
 		defer stop()
 		e.a.to.Select = d
 		e.a.newStore = blockingStore(e, ch)
 		wantExit(t, e.run("install", "x", "--vm", "v1"), 1, e)
-		wantErr(t, e, "error: select: timed out after 50ms\n")
-	})
-	t.Run("select id", func(t *testing.T) {
-		e := newEnv(t, happy)
-		stop, ch := block(t)
-		defer stop()
-		e.a.to.Select = d
-		e.a.newStore = blockingStore(e, ch)
-		wantExit(t, e.run("install", "--id", "x", "--vm", "v1"), 1, e)
 		wantErr(t, e, "error: select: timed out after 50ms\n")
 	})
 	t.Run("purchase", func(t *testing.T) {
@@ -474,7 +475,7 @@ func TestStepTimeouts(t *testing.T) {
 		defer stop()
 		e.purchaseTO = d
 		e.as.purchase = func() error { <-ch; return nil }
-		wantExit(t, e.run("install", "x", "--vm", "v1", "--purchase"), 1, e)
+		wantExit(t, e.run("install", "com.example.app", "--vm", "v1", "--purchase"), 1, e)
 		wantStepErr(t, e, 1, "error: download: timed out after 50ms\n")
 	})
 	t.Run("download", func(t *testing.T) {
@@ -483,7 +484,7 @@ func TestStepTimeouts(t *testing.T) {
 		defer stop()
 		e.downloadTO = d
 		e.as.downloadFn = func(appstore.DownloadInput) error { <-ch; return nil }
-		wantExit(t, e.run("install", "x", "--vm", "v1"), 1, e)
+		wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
 		wantStepErr(t, e, 1, "error: download: timed out after 50ms\n")
 	})
 	t.Run("push", func(t *testing.T) {
@@ -501,7 +502,7 @@ func TestStepTimeouts(t *testing.T) {
 			}
 			return m, err
 		}
-		wantExit(t, e.run("install", "x", "--vm", "v1"), 1, e)
+		wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
 		wantStepErr(t, e, 3, "error: push: timed out after 50ms\n"+stagedHint)
 	})
 	t.Run("launch", func(t *testing.T) {
@@ -512,7 +513,7 @@ func TestStepTimeouts(t *testing.T) {
 			return happy(r)
 		})
 		e.a.to.Launch = d
-		wantExit(t, e.run("install", "x", "--vm", "v1", "--launch"), 1, e)
+		wantExit(t, e.run("install", "com.example.app", "--vm", "v1", "--launch"), 1, e)
 		wantStepErr(t, e, 5, "error: launch: timed out after 50ms\n")
 	})
 }
@@ -548,7 +549,7 @@ func TestReplyTooLargeThroughInstall(t *testing.T) {
 		}
 		return happy(r)
 	})
-	wantExit(t, e.run("install", "Foo", "--vm", "v1"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
 	wantStepErr(t, e, 3, "error: push: reply too large\n"+stagedHint)
 
 	e = newEnv(t, func(r string) string {
@@ -557,13 +558,13 @@ func TestReplyTooLargeThroughInstall(t *testing.T) {
 		}
 		return happy(r)
 	})
-	wantExit(t, e.run("install", "Foo", "--vm", "v1"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
 	wantStepErr(t, e, 4, "error: install: reply too large\n")
 }
 
 func TestUnresolvableSudoUser(t *testing.T) {
 	e := newEnv(t, happy)
 	e.a.modelDir = func() (string, error) { return "", errors.New("cannot resolve SUDO_USER bob") }
-	wantExit(t, e.run("install", "Foo", "--vm", "v1"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
 	wantStepErr(t, e, 2, "error: decrypt: cannot resolve SUDO_USER bob\n")
 }

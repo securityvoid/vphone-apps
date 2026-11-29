@@ -35,15 +35,11 @@ func reScenarios() []reScenario {
 			e.as.searchErr = errExpired
 			return func() { e.as.searchErr = nil }
 		}},
-		{name: "select search", args: []string{"install", "x", "--vm", "v1"}, step: "select", expire: func(e *testEnv) func() {
-			e.as.searchErr = errExpired
-			return func() { e.as.searchErr = nil }
-		}},
-		{name: "select lookup", args: []string{"install", "--id", "com.example.app", "--vm", "v1"}, step: "select", expire: func(e *testEnv) func() {
+		{name: "select lookup", args: []string{"install", "com.example.app", "--vm", "v1"}, step: "select", expire: func(e *testEnv) func() {
 			e.as.lookupErr = errExpired
 			return func() { e.as.lookupErr = nil }
 		}},
-		{name: "download", args: []string{"install", "x", "--vm", "v1"}, step: "download", n: 1, expire: func(e *testEnv) func() {
+		{name: "download", args: []string{"install", "com.example.app", "--vm", "v1"}, step: "download", n: 1, expire: func(e *testEnv) func() {
 			expired := true
 			e.as.downloadFn = func(in appstore.DownloadInput) error {
 				if expired {
@@ -154,7 +150,7 @@ func TestReloginRepeatedResultReturnedAsIs(t *testing.T) {
 		}
 		return appstore.ErrLicenseRequired
 	}
-	wantExit(t, e.run("install", "x", "--vm", "v1"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
 	wantStepErr(t, e, 1, "error: download: app not owned\nhint: re-run with --purchase\n")
 
 	// Search: expired, good re-login, then another error.

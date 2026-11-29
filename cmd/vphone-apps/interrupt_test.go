@@ -34,7 +34,7 @@ func TestMain(m *testing.M) {
 
 func helperMain() int {
 	mark := os.Getenv("VPA_MARK")
-	as := &fakeAS{searchRes: []appstore.App{appFoo}}
+	as := &fakeAS{searchRes: []appstore.App{appFoo}, lookupApp: appFoo}
 	as.downloadFn = func(in appstore.DownloadInput) error {
 		os.WriteFile(in.OutputPath, []byte("partial"), 0o600)
 		os.WriteFile(mark, nil, 0o600)
@@ -48,7 +48,7 @@ func helperMain() int {
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
-	return run(a, ctx, []string{"install", "Foo", "--vm", "v1"})
+	return run(a, ctx, []string{"install", "com.example.app", "--vm", "v1"})
 }
 
 func TestInstallInterrupt(t *testing.T) {
@@ -127,11 +127,11 @@ func TestInterruptRows(t *testing.T) {
 		step   int // step running when the interrupt lands
 		want   string
 	}{
-		{"push", never(`"t":"push"`), []string{"install", "Foo", "--vm", "v1"}, 3,
+		{"push", never(`"t":"push"`), []string{"install", "com.example.app", "--vm", "v1"}, 3,
 			"error: push: interrupted\n" + stagedHint},
-		{"install", never("apps.install"), []string{"install", "Foo", "--vm", "v1"}, 4,
+		{"install", never("apps.install"), []string{"install", "com.example.app", "--vm", "v1"}, 4,
 			"error: install: interrupted; the install may still be running in the guest\n" + checkHint},
-		{"launch", never("apps.launch"), []string{"install", "Foo", "--vm", "v1", "--launch"}, 5,
+		{"launch", never("apps.launch"), []string{"install", "com.example.app", "--vm", "v1", "--launch"}, 5,
 			"error: launch: interrupted\n"},
 	}
 	for _, c := range cases {
@@ -159,7 +159,7 @@ func TestInterruptInGapAfterPushReply(t *testing.T) {
 		}
 		return happy(r)
 	})
-	within2s(t, func() { wantExit(t, e.runCtx(ctx, "install", "Foo", "--vm", "v1"), 1, e) })
+	within2s(t, func() { wantExit(t, e.runCtx(ctx, "install", "com.example.app", "--vm", "v1"), 1, e) })
 	// The cancel races the push reply, so "Copying to VM" or "Installing" is the last step line.
 	tail := "error: push: interrupted\n" + stagedHint
 	if got := e.errb.String(); got != installing+"[1/4] Downloading\n[2/4] Decrypting\n[3/4] Copying to VM\n"+tail &&
@@ -172,7 +172,7 @@ func TestInterruptInGapAfterPushReply(t *testing.T) {
 }
 
 func TestInterruptSearchAndSelect(t *testing.T) {
-	for _, args := range [][]string{{"search", "x"}, {"install", "x", "--vm", "v1"}} {
+	for _, args := range [][]string{{"search", "x"}, {"install", "com.example.app", "--vm", "v1"}} {
 		e := newEnv(t, happy)
 		ch := make(chan struct{})
 		defer close(ch)
@@ -196,7 +196,7 @@ func TestInterruptSlowDecrypt(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancelSoon(cancel)
-	within2s(t, func() { wantExit(t, e.runCtx(ctx, "install", "Foo", "--vm", "v1"), 1, e) })
+	within2s(t, func() { wantExit(t, e.runCtx(ctx, "install", "com.example.app", "--vm", "v1"), 1, e) })
 	wantStepErr(t, e, 2, "error: decrypt: interrupted\n")
 	if es := e.cacheEntries(t); len(es) != 0 {
 		t.Fatalf("leftovers %v", es)
@@ -217,6 +217,6 @@ func TestInterruptDownloadIgnoringCtx(t *testing.T) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	cancelSoon(cancel)
-	within2s(t, func() { wantExit(t, e.runCtx(ctx, "install", "Foo", "--vm", "v1"), 1, e) })
+	within2s(t, func() { wantExit(t, e.runCtx(ctx, "install", "com.example.app", "--vm", "v1"), 1, e) })
 	wantStepErr(t, e, 1, "error: download: interrupted\n")
 }

@@ -84,7 +84,7 @@ func TestSentinel(t *testing.T) {
 		}
 		e.out.Reset()
 		e.errb.Reset()
-		keep := e.run("install", "Foo", "--vm", "v1", "--keep")
+		keep := e.run("install", "com.example.app", "--vm", "v1", "--keep")
 		if keep != 0 {
 			t.Fatal(e.errb.String())
 		}

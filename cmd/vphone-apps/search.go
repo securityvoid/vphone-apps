@@ -9,7 +9,7 @@ import (
 	"github.com/majd/ipatool/v2/pkg/appstore"
 )
 
-const searchUsage = "usage: vphone-apps search <term...>\nPrints NAME, ID (the bundle id for install --id), VERSION and PRICE.\nExit codes: 0 success, 1 failure, 2 usage error.\n"
+const searchUsage = "usage: vphone-apps search <term...>\nPrints NAME, ID (the bundle id for install), VERSION and PRICE.\nExit codes: 0 success, 1 failure, 2 usage error.\n"
 
 const searchLimit = 25
 
@@ -44,7 +44,7 @@ func (a *app) search(ctx context.Context, args []string) int {
 		fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", clean(r.Name), clean(r.BundleID), clean(r.Version), price(r.Price))
 	}
 	tw.Flush()
-	fmt.Fprintln(a.stderr, "Install one with: vphone-apps install --id <ID> --vm <name>")
+	fmt.Fprintln(a.stderr, "Install one with: vphone-apps install <ID> --vm <name>")
 	return 0
 }
 

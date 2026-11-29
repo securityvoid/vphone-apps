@@ -79,19 +79,18 @@ func TestUsageInstallErrors(t *testing.T) {
 		msg   string
 		block string
 	}{
-		{[]string{"install", "--vm", "v1"}, "missing search term", installBlock},
-		{[]string{"install", "--id", "x", "foo", "--vm", "v1"}, "--id and a search term are mutually exclusive", installBlock},
+		{[]string{"install", "--vm", "v1"}, "missing bundle id", installBlock},
+		{[]string{"install", "a", "b", "--vm", "v1"}, "expected one bundle id", installBlock},
 		{[]string{"install", "foo"}, "--vm is required", installBlock},
-		{[]string{"install", "  ", "--vm", "v1"}, "missing search term", installBlock},
-		{[]string{"install", "--id", "", "--vm", "v"}, "--id needs a value", installBlock},
+		{[]string{"install", "  ", "--vm", "v1"}, "missing bundle id", installBlock},
+		{[]string{"install", "", "--vm", "v1"}, "missing bundle id", installBlock},
+		{[]string{"install", "--id", "x", "--vm", "v"}, "flag provided but not defined: -id", installBlock},
 		{[]string{"install", "--bogus", "foo", "--vm", "v"}, "flag provided but not defined: -bogus", installBlock},
 		{[]string{"install", "foo", "--vm"}, "flag needs an argument: -vm", installBlock},
 		// precedence: the table order of the design decides which message wins
-		{[]string{"install"}, "missing search term", installBlock}, // before --vm is required
-		{[]string{"install", "--id", "x", "foo"}, "--id and a search term are mutually exclusive", installBlock},
-		{[]string{"install", "--id", "", "foo", "--vm", "v"}, "--id needs a value", installBlock},
+		{[]string{"install"}, "missing bundle id", installBlock},                // before --vm is required
+		{[]string{"install", "a", "b"}, "expected one bundle id", installBlock}, // before --vm is required
 		{[]string{"install", "--bogus"}, "flag provided but not defined: -bogus", installBlock},
-		{[]string{"install", "--id", "", "foo", "--vm"}, "flag needs an argument: -vm", installBlock},
 		{[]string{"search", "--bogus"}, "flag provided but not defined: -bogus", searchBlock}, // before missing term
 		{[]string{"search", "--vm", "v"}, "flag provided but not defined: -vm", searchBlock},
 		{[]string{"search"}, "missing search term", searchBlock},
@@ -108,26 +107,22 @@ func TestUsageInstallErrors(t *testing.T) {
 	}
 }
 
-func TestParseFlagAfterTerm(t *testing.T) {
+func TestRepeatedVMFlagLastWins(t *testing.T) {
 	e := newEnv(t, happy)
-	wantExit(t, e.run("install", "Foo", "--vm", "v1"), 0, e)
-	e = newEnv(t, happy)
-	wantExit(t, e.run("install", "Foo", "Bar", "--vm", "v1", "--vm", "v1"), 0, e) // repeated flag: last wins
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v0", "--vm", "v1"), 0, e)
 	if !strings.Contains(e.errb.String(), "Installing: Foo") {
 		t.Fatal(e.out)
 	}
 }
 
 const searchBlock = `usage: vphone-apps search <term...>
-Prints NAME, ID (the bundle id for install --id), VERSION and PRICE.
+Prints NAME, ID (the bundle id for install), VERSION and PRICE.
 Exit codes: 0 success, 1 failure, 2 usage error.
 `
 
-const installBlock = `usage: vphone-apps install <term...> --vm <name> [flags]
-       vphone-apps install --id <bundleId> --vm <name> [flags]
+const installBlock = `usage: vphone-apps install <bundleId> --vm <name> [flags]
 
 flags:
-  --id <bundleId>      install the app with exactly this bundle id
   --vm <name>          target VM (required)
   --purchase           acquire a license first if the app is not owned
   --keep-account-data  keep Apple account data in the decrypted IPA
@@ -149,7 +144,7 @@ func TestUsageBlocks(t *testing.T) {
 	}
 	e := newEnv(t, happy)
 	wantExit(t, e.run("install", "--vm", "v1"), 2, e)
-	wantErr(t, e, "error: usage: missing search term\n"+installBlock)
+	wantErr(t, e, "error: usage: missing bundle id\n"+installBlock)
 	e = newEnv(t, happy)
 	wantExit(t, e.run("install", "foo"), 2, e)
 	wantErr(t, e, "error: usage: --vm is required\n"+installBlock)

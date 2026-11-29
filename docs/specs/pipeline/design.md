@@ -44,17 +44,17 @@ CLI surface (flags via stdlib `flag`, one `FlagSet` per subcommand):
 |---|---|---|
 | `login` | none (offers saving credentials, REQ-PIPE-013; runs auto-setup afterwards and exits 0 regardless, REQ-SETUP-011) | REQ-PIPE-001 |
 | `search <term…>` | none | REQ-PIPE-002 |
-| `install <term…>` | `--id <bundleId>`, `--vm <name>` (required), `--purchase`, `--keep-account-data`, `--keep`, `--launch` | REQ-PIPE-003..012 |
+| `install <bundleId>` | `--vm <name>` (required), `--purchase`, `--keep-account-data`, `--keep`, `--launch` | REQ-PIPE-003..012 |
 
-**CLI contract.** Positional words are joined with single spaces into the term. Flags may appear before or after the term: each subcommand parses, takes the first positional, then re-parses the remainder (stdlib `flag` stops at the first positional). `--help` or `-h` on any command prints its usage to stdout and exits 0. A repeated flag takes its last value. A usage error prints `error: usage: <message>` and the usage text to stderr and exits 2; `<message>` is exactly one of the rows below (checked in this order after parsing). An explicit empty `--vm` is the `invalid VM name` error, not a usage error.
+**CLI contract.** `search` joins its positional words with single spaces into the term; `install` takes exactly one positional, the bundle id; it is trimmed, and the trimmed value is the bundle id used for `Lookup`, the `Installing:` line and the miss error. Flags may appear before or after the positional: each subcommand parses, takes the first positional, then re-parses the remainder (stdlib `flag` stops at the first positional). `--help` or `-h` on any command prints its usage to stdout and exits 0. A repeated flag takes its last value. A usage error prints `error: usage: <message>` and the usage text to stderr and exits 2; `<message>` is exactly one of the rows below (checked in this order after parsing). An explicit empty `--vm` is the `invalid VM name` error, not a usage error.
 
-| Case (`install`, `search`) | `<message>` |
+| Case | `<message>` |
 |---|---|
 | bad flag | `flag provided but not defined: -<name>` (stdlib text) |
 | flag without its value | `flag needs an argument: -<name>` (stdlib text) |
-| `--id` given with an empty value | `--id needs a value` |
-| `--id` together with a term | `--id and a search term are mutually exclusive` |
-| no term, or a term empty after joining and trimming (`--id` absent) | `missing search term` |
+| `search`: no term, or a term empty after joining and trimming | `missing search term` |
+| `install`: no positional, or a positional empty after trimming | `missing bundle id` |
+| `install`: more than one positional | `expected one bundle id` |
 | `--vm` absent (`install`) | `--vm is required` |
 
 Top-level (`--help`, `-h` on stdout, exit 0; also follows `error: usage: <message>` on stderr, exit 2, for no command (`missing command`) or an unknown one (`unknown command "<name>"`, `<name>` sanitized as in § Output formats)). It is the only block ending with the `Built on` line (REQ-ATTR-002); per-command blocks below do not:
@@ -62,12 +62,12 @@ Top-level (`--help`, `-h` on stdout, exit 0; also follows `error: usage: <messag
 usage: vphone-apps <command> [flags]
 
 commands:
-  login                      sign in to the App Store (session shared with ipatool)
-  search <term>              search the App Store
-  install <term> --vm <name> download, decrypt and install an app on a VM
-  setup                      one-time unfairplay enrollment
-  doctor                     preflight checks
-  --licenses                 show third-party licenses
+  login                          sign in to the App Store (session shared with ipatool)
+  search <term>                  search the App Store
+  install <bundleId> --vm <name> download, decrypt and install an app on a VM
+  setup                          one-time unfairplay enrollment
+  doctor                         preflight checks
+  --licenses                     show third-party licenses
 
 Built on ipatool, unfairplay and vphone-cli — see --licenses
 ```
@@ -75,16 +75,14 @@ Built on ipatool, unfairplay and vphone-cli — see --licenses
 `search --help` (stdout, exit 0, store never called; the same block follows `error: usage: <message>` on stderr):
 ```
 usage: vphone-apps search <term...>
-Prints NAME, ID (the bundle id for install --id), VERSION and PRICE.
+Prints NAME, ID (the bundle id for install), VERSION and PRICE.
 Exit codes: 0 success, 1 failure, 2 usage error.
 ```
 `install --help` (stdout, exit 0, nothing started; same use on stderr):
 ```
-usage: vphone-apps install <term...> --vm <name> [flags]
-       vphone-apps install --id <bundleId> --vm <name> [flags]
+usage: vphone-apps install <bundleId> --vm <name> [flags]
 
 flags:
-  --id <bundleId>      install the app with exactly this bundle id
   --vm <name>          target VM (required)
   --purchase           acquire a license first if the app is not owned
   --keep-account-data  keep Apple account data in the decrypted IPA
@@ -98,8 +96,8 @@ Exit codes: 0 success, 1 failure, 2 usage error.
 | Output | Stream | Format |
 |---|---|---|
 | login prompts | stderr | `Apple Account email: `, `Apple Account password: `, `Apple 2FA code: `, `Save credentials to Keychain for reuse? [y/N] ` (read with the prompter's `Line`; EOF counts as no; asked only after a sign-in with typed credentials). With a saved item, `login` signs in with it (2FA prompt allowed) and asks no save question; if that sign-in fails with a non-2FA error that is not an interrupt or timeout, or `LoadCredentials` returns `store.ErrBadCredentials` (malformed item or empty email or password), it prints `error: login: <message>` as a message (not an exit), then falls back to the email and password prompts and the save question, whose answer replaces (y) or deletes (anything else) the item, and the exit code is that of the typed sign-in; an interrupt or timeout during the saved sign-in exits 1 with its usual line and a rejected 2FA code exits 1 `error: login: two-factor code rejected`, both with no fallback and the item kept; a successful `login` prints nothing of its own on stdout; when no model exists it then runs auto-setup, whose stderr lines (steps (setup design § Steps), `SetupRemoving` (when installed by us), the completion box; the sudo prompt is sudo's own, `sudoPrompt` of the setup design) and stdout (always empty: `login` never prints the model path; setup design § Setup rules) are those of the setup design § Output lines and § Failure output; with a model, nothing more |
-| search table | stdout | header `NAME`, `ID` (the bundle id for `install --id`), `VERSION`, `PRICE`, then one row per result; columns left-aligned with `text/tabwriter` (minwidth 0, tabwidth 8, padding 2, padchar space, no trailing padding after the last column); price is `Free` when ipatool's numeric `Price` is 0, else `%.2f`, e.g. `0.99`, `4.50` |
-| search hint | stderr | after the table: `Install one with: vphone-apps install --id <ID> --vm <name>` (literal `<ID>` and `<name>`); not printed on failure |
+| search table | stdout | header `NAME`, `ID` (the bundle id for `install`), `VERSION`, `PRICE`, then one row per result; columns left-aligned with `text/tabwriter` (minwidth 0, tabwidth 8, padding 2, padchar space, no trailing padding after the last column); price is `Free` when ipatool's numeric `Price` is 0, else `%.2f`, e.g. `0.99`, `4.50` |
+| search hint | stderr | after the table: `Install one with: vphone-apps install <ID> --vm <name>` (literal `<ID>` and `<name>`); not printed on failure |
 | selection | stderr | `Installing: <name> (<bundleId>) <version>`, before any download |
 | install steps | stderr | steps `Downloading`, `Decrypting`, `Copying to VM`, `Installing` and, with `--launch`, `Launching`, shown as `[i/n] <step>` (n = 4, or 5 with `--launch`), rendered per § Step display |
 | install success | stdout | `installed: <bundleId>` and, when upgraded, `upgraded: yes` |
@@ -134,8 +132,7 @@ Exit codes: 0 success, 1 failure, 2 usage error.
 | interrupt after `apps.install` was sent | `error: install: interrupted; the install may still be running in the guest`, then `hint: check the guest app list before re-running` |
 | interrupt during `apps.launch` | `error: launch: interrupted` (after `installed:`) |
 | unowned app without `--purchase` | `error: download: app not owned`, then `hint: re-run with --purchase` |
-| `--id` matches nothing | `error: select: no app with bundle id <id>` |
-| `install` term with no results | `error: select: no results for "<term>"` |
+| `install`: `Lookup` finds nothing or returns a different bundle id | `error: select: no app with bundle id <id>`, then `hint: find the bundle id with vphone-apps search <term>` (`<id>` is the trimmed positional; `<term>` in the hint is the literal text `<term>`) |
 | cleanup failure | `error: cleanup: <message>`, then `hint: delete <dir> manually`; exit 1 even when the install succeeded (also the removal of Organic Maps by `setup --remove-app`: `error: cleanup: cannot remove <path>: <err>` or `error: cleanup: refusing to remove <path>: <reason>`, with no hint of its own; the auto-setup caller prints the delete hint, setup design § Failure output) |
 
 ### Step display (`progress.go`, the only renderer)
@@ -153,7 +150,7 @@ Exit codes: 0 success, 1 failure, 2 usage error.
 | Step | Value | On expiry |
 |---|---|---|
 | `login`, `search` (App Store calls) | 120 s | `error: <step>: timed out after 120s` |
-| `--id` lookup and `install` term search | 120 s | `error: select: timed out after 120s` |
+| `install` bundle id lookup | 120 s | `error: select: timed out after 120s` |
 | `purchase` | 120 s | `error: download: timed out after 120s` |
 | `download` | 30 min | `error: download: timed out after 30m` |
 | auto-setup `Lookup`, `Purchase` | 120 s | `error: setup: timed out after 120s` |

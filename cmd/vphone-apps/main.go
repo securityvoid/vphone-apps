@@ -26,12 +26,12 @@ import (
 const usageText = `usage: vphone-apps <command> [flags]
 
 commands:
-  login                      sign in to the App Store (session shared with ipatool)
-  search <term>              search the App Store
-  install <term> --vm <name> download, decrypt and install an app on a VM
-  setup                      one-time unfairplay enrollment
-  doctor                     preflight checks
-  --licenses                 show third-party licenses
+  login                          sign in to the App Store (session shared with ipatool)
+  search <term>                  search the App Store
+  install <bundleId> --vm <name> download, decrypt and install an app on a VM
+  setup                          one-time unfairplay enrollment
+  doctor                         preflight checks
+  --licenses                     show third-party licenses
 
 Built on ipatool, unfairplay and vphone-cli — see --licenses
 `

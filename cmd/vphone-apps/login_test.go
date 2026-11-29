@@ -111,23 +111,18 @@ func TestSessionExpiredThroughCommands(t *testing.T) {
 	wantErr(t, e, fmt.Sprintf(want, "search"))
 
 	e = newEnv(t, happy)
-	e.as.searchErr = appstore.ErrPasswordTokenExpired
-	wantExit(t, e.run("install", "x", "--vm", "v1"), 1, e)
-	wantErr(t, e, fmt.Sprintf(want, "select"))
-
-	e = newEnv(t, happy)
 	e.as.lookupErr = appstore.ErrPasswordTokenExpired
-	wantExit(t, e.run("install", "--id", "com.example.app", "--vm", "v1"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
 	wantErr(t, e, fmt.Sprintf(want, "select"))
 
 	e = newEnv(t, happy)
 	e.as.downloadFn = func(appstore.DownloadInput) error { return appstore.ErrPasswordTokenExpired }
-	wantExit(t, e.run("install", "x", "--vm", "v1"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1"), 1, e)
 	wantStepErr(t, e, 1, fmt.Sprintf(want, "download"))
 
 	e = newEnv(t, happy)
 	e.as.purchase = func() error { return appstore.ErrPasswordTokenExpired }
-	wantExit(t, e.run("install", "x", "--vm", "v1", "--purchase"), 1, e)
+	wantExit(t, e.run("install", "com.example.app", "--vm", "v1", "--purchase"), 1, e)
 	wantStepErr(t, e, 1, fmt.Sprintf(want, "download"))
 	if strings.Contains(e.as.callList(), "download") {
 		t.Fatal("download after failed purchase")

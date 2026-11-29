@@ -26,8 +26,7 @@ vphone-apps 整合了多个开源工具,让您能更轻松地将 App Store 中�
 vphone-apps login                         sign in to the App Store (session shared with ipatool);
                                           runs setup automatically when no model exists
 vphone-apps search <term...>              search the App Store
-vphone-apps install <term...> --vm <name> download, decrypt and install an app on a VM
-vphone-apps install --id <bundleId> --vm <name>
+vphone-apps install <bundleId> --vm <name> download, decrypt and install an app on a VM
         [--purchase] [--keep-account-data] [--keep] [--launch]
 vphone-apps setup [--app <path.app> --ipa <path.ipa>] [--interface <name>] [--keep-work] [--verbose]
                                           one-time unfairplay enrollment (asks for sudo)
@@ -52,9 +51,9 @@ macOS 可能会询问一次是否允许访问钥匙串项目,请选择“始终�
 $ vphone-apps search organic maps
 NAME          ID               VERSION  PRICE
 Organic Maps  app.organicmaps  2026.10  Free
-Install one with: vphone-apps install --id <ID> --vm <name>
+Install one with: vphone-apps install <ID> --vm <name>
 
-$ vphone-apps install --id app.organicmaps --vm v1 --launch
+$ vphone-apps install app.organicmaps --vm v1 --launch
 Installing: Organic Maps (app.organicmaps) 2026.10
 [1/5] Downloading
 [=============               ] 45%
