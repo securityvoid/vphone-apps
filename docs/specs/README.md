@@ -12,7 +12,7 @@
 
 ## Shared definitions (owned here, cited by the leaves)
 
-- **Module path / binary**: module `github.com/securityvoid/vphone-apps`, binary `vphone-apps`, Go 1.26.5 (the version ipatool's `go.mod` requires); ipatool is required at commit `d9c0247` (`go get github.com/majd/ipatool/v2@d9c0247`), the revision whose `pkg/appstore` API these specs were written against.
+- **Module path / binary**: module `github.com/securityvoid/vphone-apps`, binary `vphone-apps`, Go 1.26.5 (the version ipatool's `go.mod` requires); ipatool is required at `v2.8.2` (`go get github.com/majd/ipatool/v2@v2.8.2`), the release whose `pkg/appstore` API these specs were written against.
 - **Upstream projects**: ipatool (`github.com/majd/ipatool/v2`), unfairplay (`github.com/DrWhax/unfairplay`, upstream release v0.2.1), vphone-cli and its guest daemon vphoned (`github.com/Lakr233/vphone-cli`, used through its documented `vphone.sock` protocol, no code imported).
 - **unfairplay pin**: `go.mod` requires `github.com/DrWhax/unfairplay v0.2.1` (the PR #28 merge commit `c1753f4`); there is no `replace`.
 - **Cache directory**: `~/Library/Caches/vphone-apps/`, mode `0700`; files in it `0600`.

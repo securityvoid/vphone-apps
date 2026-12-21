@@ -94,6 +94,15 @@ func TestReloginUnchangedErrorCases(t *testing.T) {
 			e.prompt.secrets = []string{"1"}
 			e.as.loginFn = func(appstore.LoginInput) error { return appstore.ErrAuthCodeRequired }
 		},
+		"2FA invalid": func(e *testEnv) {
+			e.prompt.secrets = []string{"123456"}
+			e.as.loginFn = func(in appstore.LoginInput) error {
+				if in.AuthCode == "" {
+					return appstore.ErrAuthCodeRequired
+				}
+				return appstore.ErrInvalidAuthCode
+			}
+		},
 	}
 	for _, s := range reScenarios() {
 		for name, setup := range cases {
@@ -288,14 +297,16 @@ func TestReloginPromptOutsideDeadlineAndFreshDeadline(t *testing.T) {
 	}
 }
 
-// ErrAuthCodeRequired is handled in signIn only.
+// ErrAuthCodeRequired and ErrInvalidAuthCode are handled in signIn only.
 func TestReloginAuthCodeHandledOnlyInSignIn(t *testing.T) {
-	out, err := exec.Command("grep", "-rl", "ErrAuthCodeRequired", "--include=*.go", "--exclude=*_test.go", ".").Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got := strings.TrimSpace(string(out)); got != "./login.go" {
-		t.Fatalf("files: %q", got)
+	for _, sym := range []string{"ErrAuthCodeRequired", "ErrInvalidAuthCode"} {
+		out, err := exec.Command("grep", "-rl", sym, "--include=*.go", "--exclude=*_test.go", ".").Output()
+		if err != nil {
+			t.Fatal(sym, err)
+		}
+		if got := strings.TrimSpace(string(out)); got != "./login.go" {
+			t.Fatalf("%s files: %q", sym, got)
+		}
 	}
 }
 
@@ -306,6 +317,10 @@ type reStub struct {
 	n      int
 }
 
+func (r *reStub) Account() (appstore.Account, error) {
+	return appstore.Account{Email: "a@b.c"}, nil
+}
+func (r *reStub) Prepare(context.Context) error { return nil }
 func (r *reStub) Search(ctx context.Context, _ string, _ int) ([]appstore.App, error) {
 	r.n++
 	return nil, r.search(ctx, r.n)

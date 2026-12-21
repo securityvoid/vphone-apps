@@ -1,9 +1,11 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/majd/ipatool/v2/pkg/appstore"
 )
@@ -55,4 +57,24 @@ func TestSearchSanitizes(t *testing.T) {
 	if strings.Count(out, "\n") != 2 || strings.ContainsAny(out, "\t\r\x1b\x7f") {
 		t.Fatalf("%q", out)
 	}
+}
+
+func TestSearchPrepareUsesOwnDeadline(t *testing.T) {
+	e := newEnv(t, happy)
+	e.a.to.Search = 40 * time.Millisecond
+	e.a.to.Prepare = time.Second
+	e.prepareFn = func(ctx context.Context) error {
+		time.Sleep(80 * time.Millisecond)
+		return nil
+	}
+	wantExit(t, e.run("search", "x"), 0, e)
+
+	e = newEnv(t, happy)
+	e.a.to.Prepare = 50 * time.Millisecond
+	e.prepareFn = func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	wantExit(t, e.run("search", "x"), 1, e)
+	wantErr(t, e, "error: search: timed out after 50ms\n")
 }

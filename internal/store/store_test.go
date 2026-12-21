@@ -71,6 +71,26 @@ func TestLoginAuthCodeUnchanged(t *testing.T) {
 	if err := s.Login(context.Background(), "a", "b", ""); err != ErrAuthCodeRequired {
 		t.Fatal(err)
 	}
+	s = NewWithAppStore(&fakeAS{loginErr: fmt.Errorf("bad: %w", appstore.ErrInvalidAuthCode)})
+	if err := s.Login(context.Background(), "a", "b", "000000"); !errors.Is(err, ErrInvalidAuthCode) {
+		t.Fatal(err)
+	}
+}
+
+func TestPrepare(t *testing.T) {
+	s := NewWithAppStore(&fakeAS{})
+	if err := s.Prepare(context.Background()); err != nil {
+		t.Fatalf("nil PrepareFunc: %v", err)
+	}
+	wantErr := errors.New("asset fetch failed")
+	called := false
+	s.PrepareFunc = func(ctx context.Context) error {
+		called = true
+		return wantErr
+	}
+	if err := s.Prepare(context.Background()); !errors.Is(err, wantErr) || !called {
+		t.Fatalf("got %v called=%v", err, called)
+	}
 }
 
 func TestAccountNotLoggedIn(t *testing.T) {
@@ -449,6 +469,9 @@ func TestBuildWiresQuietRing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if s.PrepareFunc == nil {
+		t.Fatal("build must wire PrepareFunc")
+	}
 	for i := 0; i < 2; i++ {
 		a, err := s.Account()
 		if err != nil || a.Email != "a@b.c" {
@@ -509,5 +532,27 @@ func TestQuietRingRemoveAbsentKbsync(t *testing.T) {
 	}
 	if len(c.ops) != 0 {
 		t.Fatalf("real ring touched: %v", c.ops)
+	}
+}
+
+func TestQuietRingCachesAnisetteItem(t *testing.T) {
+	c := &countRing{items: map[string]keyring.Item{"anisette-v4": {Key: "anisette-v4", Data: []byte("state1")}}}
+	q := newQuietRing(c)
+	for i := 0; i < 2; i++ {
+		if it, err := q.Get("anisette-v4"); err != nil || string(it.Data) != "state1" {
+			t.Fatalf("get: %v %q", err, it.Data)
+		}
+	}
+	if n := c.count("get:anisette-v4"); n != 1 {
+		t.Fatalf("get:anisette-v4 = %d, want 1", n)
+	}
+	if err := q.Set(keyring.Item{Key: "anisette-v4", Data: []byte("state2")}); err != nil {
+		t.Fatal(err)
+	}
+	if it, err := q.Get("anisette-v4"); err != nil || string(it.Data) != "state2" {
+		t.Fatalf("get after set: %v %q", err, it.Data)
+	}
+	if c.count("set:anisette-v4") != 1 || c.count("get:anisette-v4") != 1 {
+		t.Fatalf("ops %v", c.ops)
 	}
 }

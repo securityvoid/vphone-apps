@@ -44,14 +44,27 @@ func TestLoginTwoFactorReprompt(t *testing.T) {
 }
 
 func TestLoginTwoFactorRejected(t *testing.T) {
-	e := newEnv(t, happy)
-	e.prompt.secrets = append(e.prompt.secrets, "1", "2")
-	n := 0
-	e.as.loginFn = func(appstore.LoginInput) error { n++; return appstore.ErrAuthCodeRequired }
-	wantExit(t, e.run("login"), 1, e)
-	wantErr(t, e, "error: login: two-factor code rejected\n")
-	if n != 2 || len(e.prompt.secrets) != 1 {
-		t.Fatalf("n=%d secrets left %v", n, e.prompt.secrets)
+	for name, secondErr := range map[string]error{
+		"auth code required again": appstore.ErrAuthCodeRequired,
+		"invalid auth code":        fmt.Errorf("bad: %w", appstore.ErrInvalidAuthCode),
+	} {
+		t.Run(name, func(t *testing.T) {
+			e := newEnv(t, happy)
+			e.prompt.secrets = append(e.prompt.secrets, "1", "2")
+			n := 0
+			e.as.loginFn = func(in appstore.LoginInput) error {
+				n++
+				if in.AuthCode == "" {
+					return appstore.ErrAuthCodeRequired
+				}
+				return secondErr
+			}
+			wantExit(t, e.run("login"), 1, e)
+			wantErr(t, e, "error: login: two-factor code rejected\n")
+			if n != 2 || len(e.prompt.secrets) != 1 {
+				t.Fatalf("n=%d secrets left %v", n, e.prompt.secrets)
+			}
+		})
 	}
 }
 
@@ -102,6 +115,46 @@ func TestLoginTimeout(t *testing.T) {
 	wantErr(t, e, "error: login: timed out after 50ms\n")
 }
 
+func TestLoginPrepareUsesOwnDeadline(t *testing.T) {
+	e := newEnv(t, happy)
+	e.a.to.Login = 40 * time.Millisecond
+	e.a.to.Prepare = time.Second
+	prepared := false
+	e.prepareFn = func(ctx context.Context) error {
+		time.Sleep(80 * time.Millisecond)
+		prepared = true
+		return nil
+	}
+	wantExit(t, e.run("login"), 0, e)
+	if !prepared {
+		t.Fatal("prepare did not run")
+	}
+}
+
+func TestLoginPrepareTimeoutAndInterrupt(t *testing.T) {
+	e := newEnv(t, happy)
+	e.a.to.Prepare = 50 * time.Millisecond
+	e.prepareFn = func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	wantExit(t, e.run("login"), 1, e)
+	wantErr(t, e, "error: login: timed out after 50ms\n")
+	if e.as.callList() != "" {
+		t.Fatalf("login ran after prepare timeout: %s", e.as.callList())
+	}
+
+	e = newEnv(t, happy)
+	ctx, cancel := context.WithCancel(context.Background())
+	e.prepareFn = func(ctx context.Context) error {
+		cancel()
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	wantExit(t, e.runCtx(ctx, "login"), 1, e)
+	wantErr(t, e, "error: login: interrupted\n")
+}
+
 // Session-expired mapping through search and install.
 func TestSessionExpiredThroughCommands(t *testing.T) {
 	want := "error: %s: session expired\nhint: run vphone-apps login\n"
@@ -132,6 +185,11 @@ func TestSessionExpiredThroughCommands(t *testing.T) {
 func TestNotLoggedIn(t *testing.T) {
 	e := newEnv(t, happy)
 	e.as.acctErr = fmt.Errorf("failed to get account: %w", keyring.ErrKeyNotFound)
+	prepared := false
+	e.prepareFn = func(context.Context) error { prepared = true; return nil }
 	wantExit(t, e.run("search", "x"), 1, e)
 	wantErr(t, e, "error: search: not logged in\nhint: run vphone-apps login\n")
+	if prepared {
+		t.Fatal("prepare must not run when not logged in")
+	}
 }

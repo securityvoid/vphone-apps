@@ -184,6 +184,12 @@ func (a *app) checkVM(name string, timeout time.Duration) (*vm.Machine, *failure
 }
 
 func (a *app) selectApp(ctx context.Context, st Store, o *installOpts) (appstore.App, *failure) {
+	if _, err := st.Account(); err != nil {
+		return appstore.App{}, classify(ctx, ctx, 0, "select", err)
+	}
+	if err := a.prepareStore(ctx, st); err != nil {
+		return appstore.App{}, classify(ctx, ctx, 0, "select", err)
+	}
 	var app appstore.App
 	noMatch := false
 	f := bounded(ctx, a.to.Select, "select", func(cx context.Context) error {
