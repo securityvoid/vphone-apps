@@ -132,6 +132,31 @@ func TestLoginCredsSavedSignInFailuresKeepItem(t *testing.T) {
 			e.as.loginFn = func(appstore.LoginInput) error { return appstore.ErrAuthCodeRequired }
 			return context.Background()
 		}, "error: login: two-factor code rejected\n"},
+		{"invalid code", func(e *testEnv) context.Context {
+			e.prompt.secrets = []string{"123456"}
+			e.as.loginFn = func(in appstore.LoginInput) error {
+				if in.AuthCode == "" {
+					return appstore.ErrAuthCodeRequired
+				}
+				return appstore.ErrInvalidAuthCode
+			}
+			return context.Background()
+		}, "error: login: two-factor code rejected\n"},
+		{"invalid code credentials", func(e *testEnv) context.Context {
+			e.prompt.secrets = []string{"123456"}
+			e.as.loginFn = func(in appstore.LoginInput) error {
+				if in.AuthCode == "" {
+					return appstore.ErrAuthCodeRequired
+				}
+				return appstore.ErrInvalidCredentials
+			}
+			return context.Background()
+		}, "error: login: two-factor code rejected\n"},
+		{"prepare deadline", func(e *testEnv) context.Context {
+			e.a.to.Prepare = 50 * time.Millisecond
+			e.prepareFn = func(ctx context.Context) error { <-ctx.Done(); return ctx.Err() }
+			return context.Background()
+		}, "error: login: timed out after 50ms\n"},
 		{"deadline", func(e *testEnv) context.Context {
 			e.a.to.Login = 50 * time.Millisecond
 			e.as.loginFn = func(appstore.LoginInput) error { time.Sleep(time.Second); return nil }
@@ -163,8 +188,9 @@ func TestLoginCredsSavedSignInFailuresKeepItem(t *testing.T) {
 
 func TestLoginCredsFallbackAfterFailedSavedSignIn(t *testing.T) {
 	for name, loginErr := range map[string]error{
-		"stale password": errors.New("Your Apple Account or password is incorrect"),
-		"network error":  errors.New("dial tcp: no route to host"),
+		"stale password":      errors.New("Your Apple Account or password is incorrect"),
+		"invalid credentials": appstore.ErrInvalidCredentials,
+		"network error":       errors.New("dial tcp: no route to host"),
 	} {
 		for _, ans := range []string{"y", "n"} {
 			t.Run(name+" "+ans, func(t *testing.T) {

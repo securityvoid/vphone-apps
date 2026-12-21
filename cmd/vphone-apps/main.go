@@ -50,14 +50,14 @@ var commands = map[string]command{
 }
 
 type timeouts struct {
-	Login, Search, Select, Push, Install, Launch time.Duration
-	DoctorDial, DoctorRPC                        time.Duration
-	AutoLookup, AutoOpen                         time.Duration
+	Prepare, Login, Search, Select, Push, Install, Launch time.Duration
+	DoctorDial, DoctorRPC                                 time.Duration
+	AutoLookup, AutoOpen                                  time.Duration
 }
 
 func defaultTimeouts() timeouts {
 	return timeouts{
-		Login: 120 * time.Second, Search: 120 * time.Second, Select: 120 * time.Second,
+		Prepare: 30 * time.Minute, Login: 120 * time.Second, Search: 120 * time.Second, Select: 120 * time.Second,
 		Push: 30 * time.Minute, Install: 200 * time.Second, Launch: 30 * time.Second,
 		DoctorDial: 5 * time.Second, DoctorRPC: 5 * time.Second,
 		AutoLookup: 120 * time.Second, AutoOpen: 30 * time.Second,

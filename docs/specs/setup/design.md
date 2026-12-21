@@ -73,6 +73,7 @@ When `enrolled` only 3 is printed, no completion box. A `models.Dir()` or `model
 ### Timeouts
 | Step | Default | Field |
 |---|---|---|
+| `Prepare` (cold runtime assets) | 30 min | `Prepare` |
 | `Lookup` | 120 s | `lookupTimeout` |
 | `Purchase` | 120 s | store `PurchaseTimeout` |
 | `Download` | 30 min | store `DownloadTimeout` |

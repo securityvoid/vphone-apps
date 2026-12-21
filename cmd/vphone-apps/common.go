@@ -14,6 +14,7 @@ import (
 
 // Store is the App Store client used by the commands (*store.Store).
 type Store interface {
+	Prepare(ctx context.Context) error
 	Login(ctx context.Context, email, password, code string) error
 	Account() (appstore.Account, error)
 	Search(ctx context.Context, term string, limit int) ([]appstore.App, error)
@@ -84,6 +85,18 @@ func bounded(parent context.Context, d time.Duration, step string, f func(contex
 		return classify(parent, sctx, d, step, err)
 	}
 	return nil
+}
+
+// prepareStore preloads ipatool's runtime assets under the Prepare deadline so
+// a cold-cache download does not exhaust shorter Store request deadlines.
+func (a *app) prepareStore(ctx context.Context, st Store) error {
+	pctx, cancel := context.WithTimeout(ctx, a.to.Prepare)
+	defer cancel()
+	err := st.Prepare(pctx)
+	if err != nil && ctx.Err() == nil && errors.Is(pctx.Err(), context.DeadlineExceeded) {
+		return &store.TimeoutError{D: a.to.Prepare}
+	}
+	return err
 }
 
 // vmFailure classifies an error from a VM call (push or RPC) in one place.

@@ -28,6 +28,12 @@ func (a *app) search(ctx context.Context, args []string) int {
 		return a.report(fail("search", "%s", err.Error()))
 	}
 	st = a.withRelogin(ctx, st, a.to.Search)
+	if _, err := st.Account(); err != nil {
+		return a.report(classify(ctx, ctx, 0, "search", err))
+	}
+	if err := a.prepareStore(ctx, st); err != nil {
+		return a.report(classify(ctx, ctx, 0, "search", err))
+	}
 	var results []appstore.App
 	if f := bounded(ctx, a.to.Search, "search", func(c context.Context) (err error) {
 		results, err = st.Search(c, term, searchLimit)

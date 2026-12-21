@@ -190,6 +190,9 @@ func readExternalVersion(appPath string) (version string, ok bool) {
 // lookupListing finds the Organic Maps listing and checks it is the free app
 // we expect.
 func (a *app) lookupListing(ctx context.Context, st Store) (appstore.App, *setupError) {
+	if err := a.prepareStore(ctx, st); err != nil {
+		return appstore.App{}, fromFailure(classify(ctx, ctx, 0, "setup", err))
+	}
 	sctx, cancel := context.WithTimeout(ctx, a.to.AutoLookup)
 	defer cancel()
 	listing, err := st.Lookup(sctx, organicMapsBundleID)

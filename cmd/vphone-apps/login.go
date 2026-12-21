@@ -100,11 +100,16 @@ var (
 	errNoTerminal   = errors.New("a terminal is required for the two-factor code")
 )
 
-// signIn logs in under the login deadline and, when Apple requires it,
-// prompts once for the 2FA code (outside the deadline). It is the only place
-// that handles ErrAuthCodeRequired. An expired deadline is a
-// *store.TimeoutError; a prompt interrupt returns the prompt's error.
+// signIn preloads Store runtime assets under the prepare deadline, logs in
+// under the login deadline and, when Apple requires it, prompts once for the
+// 2FA code (outside the deadline). It is the only place that handles
+// ErrAuthCodeRequired, ErrInvalidAuthCode and post-challenge
+// ErrInvalidCredentials. An expired deadline is a *store.TimeoutError; a
+// prompt interrupt returns the prompt's error.
 func (a *app) signIn(ctx context.Context, st Store, email, password string) error {
+	if err := a.prepareStore(ctx, st); err != nil {
+		return err
+	}
 	needCode, err := a.loginOnce(ctx, st, email, password, "")
 	if err != nil || !needCode {
 		return err
@@ -116,7 +121,9 @@ func (a *app) signIn(ctx context.Context, st Store, email, password string) erro
 	if err != nil {
 		return err
 	}
-	if needCode, err = a.loginOnce(ctx, st, email, password, code); err == nil && needCode {
+	if needCode, err = a.loginOnce(ctx, st, email, password, code); (err == nil && needCode) ||
+		errors.Is(err, store.ErrInvalidAuthCode) ||
+		errors.Is(err, store.ErrInvalidCredentials) {
 		err = errCodeRejected
 	}
 	return err

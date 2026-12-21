@@ -237,6 +237,7 @@ type testEnv struct {
 	steps  []string
 	// store deadlines (zero = default)
 	purchaseTO, downloadTO time.Duration
+	prepareFn              func(context.Context) error
 	run_                   *fakeRunner
 	exists                 map[string]bool // pathExists answers; absent = false
 	removed                []string
@@ -268,6 +269,7 @@ func newEnv(t *testing.T, handle func(string) string) *testEnv {
 		stdout: e.out, stderr: e.errb, prompt: e.prompt,
 		newStore: func() (Store, error) {
 			s := store.NewWithCreds(e.as, e.ring)
+			s.PrepareFunc = e.prepareFn
 			s.PurchaseTimeout, s.DownloadTimeout = e.purchaseTO, e.downloadTO
 			return s, nil
 		},

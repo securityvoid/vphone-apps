@@ -37,6 +37,10 @@ var (
 	ErrAppNotFound = appstore.ErrAppNotFound
 	// ErrAuthCodeRequired is ipatool's, returned unchanged by Login.
 	ErrAuthCodeRequired = appstore.ErrAuthCodeRequired
+	// ErrInvalidAuthCode is ipatool's, returned unchanged by Login.
+	ErrInvalidAuthCode = appstore.ErrInvalidAuthCode
+	// ErrInvalidCredentials is ipatool's, returned unchanged by Login.
+	ErrInvalidCredentials = appstore.ErrInvalidCredentials
 )
 
 // TimeoutError reports an expired Download deadline (purchase or download).
@@ -49,6 +53,7 @@ func (e *TimeoutError) Error() string { return "timed out after " + dur.Format(e
 type Store struct {
 	as              appstore.AppStore
 	creds           keyring.Keyring // saved credentials; nil when the Keychain is unavailable
+	PrepareFunc     func(context.Context) error
 	PurchaseTimeout time.Duration
 	DownloadTimeout time.Duration
 }
@@ -109,6 +114,7 @@ func build(dir string, ring keychain.Keyring) (*Store, error) {
 		Keychain:        keychain.New(keychain.Args{Keyring: newQuietRing(ring), Label: keychainService}),
 		Machine:         machine.New(machine.Args{OS: opsys}),
 	}))
+	s.PrepareFunc = appstore.Prepare
 	return s, nil
 }
 
@@ -179,7 +185,17 @@ func call[T any](ctx context.Context, f func() (T, error)) (T, error) {
 	}
 }
 
-// Login authenticates; ErrAuthCodeRequired is returned unchanged.
+// Prepare preloads ipatool's compiled Store profile and Apple runtime assets.
+// A nil PrepareFunc is a no-op (used by test fakes).
+func (s *Store) Prepare(ctx context.Context) error {
+	if s.PrepareFunc == nil {
+		return nil
+	}
+	return s.PrepareFunc(ctx)
+}
+
+// Login authenticates; ErrAuthCodeRequired, ErrInvalidAuthCode and
+// ErrInvalidCredentials are returned unchanged.
 func (s *Store) Login(ctx context.Context, email, password, code string) error {
 	_, err := call(ctx, func() (struct{}, error) {
 		_, err := s.as.Login(appstore.LoginInput{Email: email, Password: password, AuthCode: code})
@@ -260,6 +276,11 @@ func (s *Store) Download(ctx context.Context, app appstore.App, outPath string, 
 			if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
 				return &TimeoutError{D: ttl}
 			}
+			return err
+		}
+		// Purchase may persist a server-corrected storefront; refresh before download.
+		acct, err = s.Account()
+		if err != nil {
 			return err
 		}
 	}

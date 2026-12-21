@@ -25,6 +25,8 @@ type fakeAS struct {
 	searchLimit                                                                int64
 	blockDownload                                                              bool
 	extID                                                                      string
+	acct                                                                       appstore.Account
+	onPurchase                                                                 func(appstore.PurchaseInput)
 	onDownload                                                                 func(appstore.DownloadInput)
 }
 
@@ -33,7 +35,11 @@ func (f *fakeAS) Login(appstore.LoginInput) (appstore.LoginOutput, error) {
 	return appstore.LoginOutput{}, f.loginErr
 }
 func (f *fakeAS) AccountInfo() (appstore.AccountInfoOutput, error) {
-	return appstore.AccountInfoOutput{Account: appstore.Account{Email: "e"}}, f.acctErr
+	acct := f.acct
+	if acct.Email == "" {
+		acct.Email = "e"
+	}
+	return appstore.AccountInfoOutput{Account: acct}, f.acctErr
 }
 func (f *fakeAS) Search(in appstore.SearchInput) (appstore.SearchOutput, error) {
 	f.searchLimit = in.Limit
@@ -42,8 +48,11 @@ func (f *fakeAS) Search(in appstore.SearchInput) (appstore.SearchOutput, error) 
 func (f *fakeAS) Lookup(appstore.LookupInput) (appstore.LookupOutput, error) {
 	return appstore.LookupOutput{}, f.lookupErr
 }
-func (f *fakeAS) Purchase(appstore.PurchaseInput) error {
+func (f *fakeAS) Purchase(in appstore.PurchaseInput) error {
 	f.calls = append(f.calls, "purchase")
+	if f.onPurchase != nil {
+		f.onPurchase(in)
+	}
 	return f.purchaseErr
 }
 func (f *fakeAS) Download(in appstore.DownloadInput) (appstore.DownloadOutput, error) {
@@ -70,6 +79,30 @@ func TestLoginAuthCodeUnchanged(t *testing.T) {
 	s := NewWithAppStore(&fakeAS{loginErr: appstore.ErrAuthCodeRequired})
 	if err := s.Login(context.Background(), "a", "b", ""); err != ErrAuthCodeRequired {
 		t.Fatal(err)
+	}
+	s = NewWithAppStore(&fakeAS{loginErr: fmt.Errorf("bad: %w", appstore.ErrInvalidAuthCode)})
+	if err := s.Login(context.Background(), "a", "b", "000000"); !errors.Is(err, ErrInvalidAuthCode) {
+		t.Fatal(err)
+	}
+	s = NewWithAppStore(&fakeAS{loginErr: fmt.Errorf("bad: %w", appstore.ErrInvalidCredentials)})
+	if err := s.Login(context.Background(), "a", "b", "000000"); !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatal(err)
+	}
+}
+
+func TestPrepare(t *testing.T) {
+	s := NewWithAppStore(&fakeAS{})
+	if err := s.Prepare(context.Background()); err != nil {
+		t.Fatalf("nil PrepareFunc: %v", err)
+	}
+	wantErr := errors.New("asset fetch failed")
+	called := false
+	s.PrepareFunc = func(ctx context.Context) error {
+		called = true
+		return wantErr
+	}
+	if err := s.Prepare(context.Background()); !errors.Is(err, wantErr) || !called {
+		t.Fatalf("got %v called=%v", err, called)
 	}
 }
 
@@ -169,6 +202,37 @@ func TestDownloadPurchaseOrderAndAlreadyOwned(t *testing.T) {
 	}
 	if _, err := os.Stat(out + ".part"); !os.IsNotExist(err) {
 		t.Fatal(".part remains")
+	}
+}
+
+func TestDownloadRefreshesAccountAfterPurchase(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		purchaseErr error
+	}{
+		{"purchased", nil},
+		{"already owned", appstore.ErrLicenseAlreadyExists},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotStoreFront string
+			f := &fakeAS{
+				acct:        appstore.Account{Email: "e", StoreFront: "143441"},
+				purchaseErr: tc.purchaseErr,
+			}
+			f.onPurchase = func(appstore.PurchaseInput) {
+				f.acct.StoreFront = "143462"
+			}
+			f.onDownload = func(in appstore.DownloadInput) {
+				gotStoreFront = in.Account.StoreFront
+			}
+			out := filepath.Join(t.TempDir(), "app.ipa")
+			if err := NewWithAppStore(f).Download(context.Background(), appstore.App{}, out, true, ""); err != nil {
+				t.Fatal(err)
+			}
+			if gotStoreFront != "143462" {
+				t.Fatalf("download storefront = %q, want 143462", gotStoreFront)
+			}
+		})
 	}
 }
 
@@ -449,6 +513,9 @@ func TestBuildWiresQuietRing(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if s.PrepareFunc == nil {
+		t.Fatal("build must wire PrepareFunc")
+	}
 	for i := 0; i < 2; i++ {
 		a, err := s.Account()
 		if err != nil || a.Email != "a@b.c" {
@@ -509,5 +576,27 @@ func TestQuietRingRemoveAbsentKbsync(t *testing.T) {
 	}
 	if len(c.ops) != 0 {
 		t.Fatalf("real ring touched: %v", c.ops)
+	}
+}
+
+func TestQuietRingCachesAnisetteItem(t *testing.T) {
+	c := &countRing{items: map[string]keyring.Item{"anisette-v4": {Key: "anisette-v4", Data: []byte("state1")}}}
+	q := newQuietRing(c)
+	for i := 0; i < 2; i++ {
+		if it, err := q.Get("anisette-v4"); err != nil || string(it.Data) != "state1" {
+			t.Fatalf("get: %v %q", err, it.Data)
+		}
+	}
+	if n := c.count("get:anisette-v4"); n != 1 {
+		t.Fatalf("get:anisette-v4 = %d, want 1", n)
+	}
+	if err := q.Set(keyring.Item{Key: "anisette-v4", Data: []byte("state2")}); err != nil {
+		t.Fatal(err)
+	}
+	if it, err := q.Get("anisette-v4"); err != nil || string(it.Data) != "state2" {
+		t.Fatalf("get after set: %v %q", err, it.Data)
+	}
+	if c.count("set:anisette-v4") != 1 || c.count("get:anisette-v4") != 1 {
+		t.Fatalf("ops %v", c.ops)
 	}
 }
