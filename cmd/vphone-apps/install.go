@@ -18,10 +18,11 @@ import (
 	"github.com/securityvoid/vphone-apps/internal/vm"
 )
 
-const installUsage = `usage: vphone-apps install <bundleId> --vm <name> [flags]
+const installUsage = `usage: vphone-apps install <bundleId> (--vm <name> | --socket <path>) [flags]
 
 flags:
-  --vm <name>          target VM (required)
+  --vm <name>          target VM under ~/.vphone/machines
+  --socket <path>      path to a running VM's vphone.sock (mutually exclusive with --vm)
   --purchase           acquire a license first if the app is not owned
   --keep-account-data  keep Apple account data in the decrypted IPA
   --keep               keep the decrypted IPA if decrypt succeeds, even when a later step fails, and print its path
@@ -29,8 +30,14 @@ flags:
 Exit codes: 0 success, 1 failure, 2 usage error.
 `
 
+type vmTarget struct {
+	name, socket string
+	bySocket     bool
+}
+
 type installOpts struct {
-	id, vmName                      string
+	id                              string
+	target                          vmTarget
 	purchase, keepAccountData, keep bool
 	launch                          bool
 }
@@ -38,7 +45,8 @@ type installOpts struct {
 func (a *app) install(ctx context.Context, args []string) int {
 	fs := flag.NewFlagSet("install", flag.ContinueOnError)
 	var o installOpts
-	fs.StringVar(&o.vmName, "vm", "", "")
+	fs.StringVar(&o.target.name, "vm", "", "")
+	fs.StringVar(&o.target.socket, "socket", "", "")
 	fs.BoolVar(&o.purchase, "purchase", false, "")
 	fs.BoolVar(&o.keepAccountData, "keep-account-data", false, "")
 	fs.BoolVar(&o.keep, "keep", false, "")
@@ -54,10 +62,13 @@ func (a *app) install(ctx context.Context, args []string) int {
 		return a.usageError(installUsage, "missing bundle id")
 	case len(words) > 1:
 		return a.usageError(installUsage, "expected one bundle id")
-	case !set["vm"]:
-		return a.usageError(installUsage, "--vm is required")
+	case set["vm"] && set["socket"]:
+		return a.usageError(installUsage, "--vm and --socket cannot be used together")
+	case !set["vm"] && !set["socket"]:
+		return a.usageError(installUsage, "--vm or --socket is required")
 	}
 	o.id = strings.TrimSpace(words[0])
+	o.target.bySocket = set["socket"]
 
 	rc := 0
 	c, f := a.run(ctx, &o)
@@ -86,7 +97,7 @@ func (a *app) run(ctx context.Context, o *installOpts) (*cache.Cache, *failure) 
 	if err != nil {
 		return nil, fail("push", "%s", err.Error())
 	}
-	m, f := a.checkVM(o.vmName, 0)
+	m, f := a.checkVM(o.target, 0)
 	if f != nil {
 		return nil, f
 	}
@@ -169,9 +180,18 @@ func (a *app) deliver(ctx context.Context, o *installOpts, m *vm.Machine, decryp
 	return nil
 }
 
-// checkVM dials the VM (timeout <= 0 means the vm package default).
-func (a *app) checkVM(name string, timeout time.Duration) (*vm.Machine, *failure) {
-	m, err := a.dialVM(name, timeout)
+// checkVM dials the VM by name or explicit socket path (timeout <= 0 means the
+// vm package default).
+func (a *app) checkVM(target vmTarget, timeout time.Duration) (*vm.Machine, *failure) {
+	var (
+		m   *vm.Machine
+		err error
+	)
+	if target.bySocket {
+		m, err = a.dialSocket(target.socket, timeout)
+	} else {
+		m, err = a.dialVM(target.name, timeout)
+	}
 	switch {
 	case err == nil:
 		return m, nil

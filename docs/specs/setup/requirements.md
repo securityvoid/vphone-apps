@@ -81,11 +81,11 @@ Exact output text, hints, exit codes and timeouts are in the setup design (§ Fa
     - `login --help` prints the design § Usage text block on stdout, exit 0, without calling `Login`; `login x` exits 2 (design § Usage text).
 
 ### Doctor
-- **REQ-SETUP-004**: `doctor [--vm <name>]` shall check, in order, (1) an ipatool session exists, (2) the model directory holds a model, and with `--vm` also (3) the VM socket accepts a connection and (4)
+- **REQ-SETUP-004**: `doctor [--vm <name> | --socket <path>]` shall check, in order, (1) an ipatool session exists, (2) the model directory holds a model, and with `--vm` or `--socket` (mutually exclusive) also (3) the VM socket accepts a connection and (4)
   the reply to `{"t":"rpc","method":"methods.list","params":{}}` has an entry with `name` equal to `apps.install` in `result.methods`, printing the lines of design § doctor output; the dial and `methods.list` calls have the 5 s deadlines of the pipeline design (§ Timeouts); when check 3 fails, check 4 prints `SKIP`.
-  - _Acceptance_: each failing check prints `FAIL <check>: <fix>` (fix per design § doctor output); all pass prints `ready`, exit 0; a timeout fails the check; any failure exits 1 after printing every check; check 2 reads the model directory only; `doctor x` exits 2 (design § Usage text).
-- **REQ-SETUP-005**: Without `--vm`, `doctor` shall skip checks 3 and 4 and say so.
-  - _Acceptance_: the output contains `skipped: VM checks (no --vm)` after the two checks, then `ready` only when no check failed; on a failure the skipped line is last.
+  - _Acceptance_: each failing check prints `FAIL <check>: <fix>` (fix per design § doctor output); all pass prints `ready`, exit 0; a timeout fails the check; any failure exits 1 after printing every check; check 2 reads the model directory only; `doctor x` and `doctor --vm v1 --socket /tmp/vphone.sock` exit 2 (design § Usage text).
+- **REQ-SETUP-005**: Without `--vm` or `--socket`, `doctor` shall skip checks 3 and 4 and say so.
+  - _Acceptance_: the output contains `skipped: VM checks (no --vm or --socket)` after the two checks, then `ready` only when no check failed; on a failure the skipped line is last.
 - **REQ-SETUP-006**: `doctor` shall make no network request and change nothing.
   - _Acceptance_: with networking disabled and no session, `doctor` completes and fails only check 1; the model and cache directories are unchanged.
 

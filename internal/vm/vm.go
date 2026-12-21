@@ -24,6 +24,7 @@ import (
 
 const (
 	maxName         = 64
+	maxSocketPath   = 103 // macOS sockaddr_un.sun_path is 104 bytes including NUL
 	maxReply        = 1 << 20
 	defaultPushWait = 30 * time.Minute
 	defaultDialWait = 5 * time.Second
@@ -31,6 +32,7 @@ const (
 
 var (
 	ErrInvalidName   = errors.New("invalid VM name")
+	ErrInvalidSocket = errors.New("invalid socket path")
 	ErrNoSuchVM      = errors.New("no such VM")
 	ErrNotRunning    = errors.New("VM is not running")
 	ErrDialTimeout   = errors.New("timed out connecting")
@@ -100,6 +102,24 @@ func DialInWithTimeout(root, name string, d time.Duration) (*Machine, error) {
 		return nil, err
 	}
 	m := &Machine{sock: filepath.Join(dir, "vphone.sock"), PushDeadline: defaultPushWait, DialTimeout: d}
+	conn, err := m.connect(context.Background())
+	if err != nil {
+		return nil, err
+	}
+	conn.Close()
+	return m, nil
+}
+
+// DialSocketWithTimeout validates an explicit control socket path and checks
+// that it accepts a connection (d <= 0 means the default timeout).
+func DialSocketWithTimeout(sock string, d time.Duration) (*Machine, error) {
+	if d <= 0 {
+		d = defaultDialWait
+	}
+	if sock == "" || !filepath.IsAbs(sock) || strings.ContainsRune(sock, 0) || len(sock) > maxSocketPath {
+		return nil, ErrInvalidSocket
+	}
+	m := &Machine{sock: sock, PushDeadline: defaultPushWait, DialTimeout: d}
 	conn, err := m.connect(context.Background())
 	if err != nil {
 		return nil, err

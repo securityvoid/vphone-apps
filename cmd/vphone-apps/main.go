@@ -77,6 +77,7 @@ type app struct {
 	modelDir        func() (string, error)
 	decrypt         func(fairplay.DecryptOptions) (fairplay.DecryptResult, error)
 	dialVM          func(name string, timeout time.Duration) (*vm.Machine, error)
+	dialSocket      func(path string, timeout time.Duration) (*vm.Machine, error)
 	geteuid         func() int
 	executable      func() (string, error)
 	proc            runner
@@ -103,6 +104,7 @@ func newApp() *app {
 		modelDir:        models.Dir,
 		decrypt:         fairplay.DecryptIPA,
 		dialVM:          vm.DialWithTimeout,
+		dialSocket:      vm.DialSocketWithTimeout,
 		geteuid:         os.Geteuid,
 		executable:      os.Executable,
 		proc:            newProcRunner(),

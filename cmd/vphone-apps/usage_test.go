@@ -51,6 +51,8 @@ func TestUsageFlagErrorsSetupLoginDoctor(t *testing.T) {
 		{[]string{"login", "--bogus"}, "flag provided but not defined: -bogus", loginUsage},
 		{[]string{"doctor", "--bogus"}, "flag provided but not defined: -bogus", doctorBlock},
 		{[]string{"doctor", "--vm"}, "flag needs an argument: -vm", doctorBlock},
+		{[]string{"doctor", "--socket"}, "flag needs an argument: -socket", doctorBlock},
+		{[]string{"doctor", "--vm", "v1", "--socket", "/tmp/vphone.sock"}, "--vm and --socket cannot be used together", doctorBlock},
 	} {
 		e := newEnv(t, happy)
 		wantExit(t, e.run(c.args...), 2, e)
@@ -80,16 +82,19 @@ func TestUsageInstallErrors(t *testing.T) {
 		block string
 	}{
 		{[]string{"install", "--vm", "v1"}, "missing bundle id", installBlock},
+		{[]string{"install", "--socket", "/tmp/vphone.sock"}, "missing bundle id", installBlock},
 		{[]string{"install", "a", "b", "--vm", "v1"}, "expected one bundle id", installBlock},
-		{[]string{"install", "foo"}, "--vm is required", installBlock},
+		{[]string{"install", "foo"}, "--vm or --socket is required", installBlock},
+		{[]string{"install", "foo", "--vm", "v1", "--socket", "/tmp/vphone.sock"}, "--vm and --socket cannot be used together", installBlock},
 		{[]string{"install", "  ", "--vm", "v1"}, "missing bundle id", installBlock},
 		{[]string{"install", "", "--vm", "v1"}, "missing bundle id", installBlock},
 		{[]string{"install", "--id", "x", "--vm", "v"}, "flag provided but not defined: -id", installBlock},
 		{[]string{"install", "--bogus", "foo", "--vm", "v"}, "flag provided but not defined: -bogus", installBlock},
 		{[]string{"install", "foo", "--vm"}, "flag needs an argument: -vm", installBlock},
+		{[]string{"install", "foo", "--socket"}, "flag needs an argument: -socket", installBlock},
 		// precedence: the table order of the design decides which message wins
-		{[]string{"install"}, "missing bundle id", installBlock},                // before --vm is required
-		{[]string{"install", "a", "b"}, "expected one bundle id", installBlock}, // before --vm is required
+		{[]string{"install"}, "missing bundle id", installBlock},                // before --vm or --socket is required
+		{[]string{"install", "a", "b"}, "expected one bundle id", installBlock}, // before --vm or --socket is required
 		{[]string{"install", "--bogus"}, "flag provided but not defined: -bogus", installBlock},
 		{[]string{"search", "--bogus"}, "flag provided but not defined: -bogus", searchBlock}, // before missing term
 		{[]string{"search", "--vm", "v"}, "flag provided but not defined: -vm", searchBlock},
@@ -113,6 +118,11 @@ func TestRepeatedVMFlagLastWins(t *testing.T) {
 	if !strings.Contains(e.errb.String(), "Installing: Foo") {
 		t.Fatal(e.out)
 	}
+	e = newEnv(t, happy)
+	wantExit(t, e.run("install", "com.example.app", "--socket", "/no/such/sock", "--socket", e.srv.sockPath()), 0, e)
+	if !strings.Contains(e.errb.String(), "Installing: Foo") {
+		t.Fatal(e.out)
+	}
 }
 
 const searchBlock = `usage: vphone-apps search <term...>
@@ -120,10 +130,11 @@ Prints NAME, ID (the bundle id for install), VERSION and PRICE.
 Exit codes: 0 success, 1 failure, 2 usage error.
 `
 
-const installBlock = `usage: vphone-apps install <bundleId> --vm <name> [flags]
+const installBlock = `usage: vphone-apps install <bundleId> (--vm <name> | --socket <path>) [flags]
 
 flags:
-  --vm <name>          target VM (required)
+  --vm <name>          target VM under ~/.vphone/machines
+  --socket <path>      path to a running VM's vphone.sock (mutually exclusive with --vm)
   --purchase           acquire a license first if the app is not owned
   --keep-account-data  keep Apple account data in the decrypted IPA
   --keep               keep the decrypted IPA if decrypt succeeds, even when a later step fails, and print its path
@@ -147,7 +158,7 @@ func TestUsageBlocks(t *testing.T) {
 	wantErr(t, e, "error: usage: missing bundle id\n"+installBlock)
 	e = newEnv(t, happy)
 	wantExit(t, e.run("install", "foo"), 2, e)
-	wantErr(t, e, "error: usage: --vm is required\n"+installBlock)
+	wantErr(t, e, "error: usage: --vm or --socket is required\n"+installBlock)
 	e = newEnv(t, happy)
 	wantExit(t, e.run("search"), 2, e)
 	wantErr(t, e, "error: usage: missing search term\n"+searchBlock)
