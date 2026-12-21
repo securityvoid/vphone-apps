@@ -39,6 +39,8 @@ var (
 	ErrAuthCodeRequired = appstore.ErrAuthCodeRequired
 	// ErrInvalidAuthCode is ipatool's, returned unchanged by Login.
 	ErrInvalidAuthCode = appstore.ErrInvalidAuthCode
+	// ErrInvalidCredentials is ipatool's, returned unchanged by Login.
+	ErrInvalidCredentials = appstore.ErrInvalidCredentials
 )
 
 // TimeoutError reports an expired Download deadline (purchase or download).
@@ -192,7 +194,8 @@ func (s *Store) Prepare(ctx context.Context) error {
 	return s.PrepareFunc(ctx)
 }
 
-// Login authenticates; ErrAuthCodeRequired and ErrInvalidAuthCode are returned unchanged.
+// Login authenticates; ErrAuthCodeRequired, ErrInvalidAuthCode and
+// ErrInvalidCredentials are returned unchanged.
 func (s *Store) Login(ctx context.Context, email, password, code string) error {
 	_, err := call(ctx, func() (struct{}, error) {
 		_, err := s.as.Login(appstore.LoginInput{Email: email, Password: password, AuthCode: code})
@@ -273,6 +276,11 @@ func (s *Store) Download(ctx context.Context, app appstore.App, outPath string, 
 			if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
 				return &TimeoutError{D: ttl}
 			}
+			return err
+		}
+		// Purchase may persist a server-corrected storefront; refresh before download.
+		acct, err = s.Account()
+		if err != nil {
 			return err
 		}
 	}
