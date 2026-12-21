@@ -134,7 +134,7 @@ const installBlock = `usage: vphone-apps install <bundleId> (--vm <name> | --soc
 
 flags:
   --vm <name>          target VM under ~/.vphone/machines
-  --socket <path>      path to a running VM's vphone.sock (mutually exclusive with --vm)
+  --socket <path>      absolute path to a running VM's vphone.sock (mutually exclusive with --vm)
   --purchase           acquire a license first if the app is not owned
   --keep-account-data  keep Apple account data in the decrypted IPA
   --keep               keep the decrypted IPA if decrypt succeeds, even when a later step fails, and print its path

@@ -65,7 +65,7 @@ usage: vphone-apps <command> [flags]
 commands:
   login                          sign in to the App Store (session shared with ipatool)
   search <term>                  search the App Store
-  install <bundleId> --vm <name> download, decrypt and install an app on a VM
+  install <bundleId>             download, decrypt and install an app on a VM
   setup                          one-time unfairplay enrollment
   doctor                         preflight checks
   --licenses                     show third-party licenses
@@ -85,7 +85,7 @@ usage: vphone-apps install <bundleId> (--vm <name> | --socket <path>) [flags]
 
 flags:
   --vm <name>          target VM under ~/.vphone/machines
-  --socket <path>      path to a running VM's vphone.sock (mutually exclusive with --vm)
+  --socket <path>      absolute path to a running VM's vphone.sock (mutually exclusive with --vm)
   --purchase           acquire a license first if the app is not owned
   --keep-account-data  keep Apple account data in the decrypted IPA
   --keep               keep the decrypted IPA if decrypt succeeds, even when a later step fails, and print its path
