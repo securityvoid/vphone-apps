@@ -209,6 +209,10 @@ func (s *fakeServer) requests() []string {
 	return append([]string(nil), s.reqs...)
 }
 
+func (s *fakeServer) sockPath() string {
+	return filepath.Join(s.root, "v1", "vphone.sock")
+}
+
 const closeConn = "\x00close"
 
 // happy answers push and apps.install/launch successfully.
@@ -283,6 +287,10 @@ func newEnv(t *testing.T, handle func(string) string) *testEnv {
 		dialVM: func(name string, d time.Duration) (*vm.Machine, error) {
 			e.steps = append(e.steps, "vm")
 			return vm.DialInWithTimeout(e.srv.root, name, d)
+		},
+		dialSocket: func(path string, d time.Duration) (*vm.Machine, error) {
+			e.steps = append(e.steps, "vm")
+			return vm.DialSocketWithTimeout(path, d)
 		},
 		geteuid:         func() int { return 0 },
 		executable:      func() (string, error) { return "/bin/vphone-apps", nil },

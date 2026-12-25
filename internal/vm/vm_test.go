@@ -103,6 +103,62 @@ func TestDialFailsClosed(t *testing.T) {
 	}
 }
 
+func TestDialSocketPathsAndErrors(t *testing.T) {
+	tooLong := "/" + strings.Repeat("a", maxSocketPath)
+	for _, p := range []string{"", "vphone.sock", "./vphone.sock", "/tmp/a\x00b", tooLong} {
+		if _, err := DialSocketWithTimeout(p, 0); !errors.Is(err, ErrInvalidSocket) {
+			t.Errorf("%q: got %v, want ErrInvalidSocket", p, err)
+		}
+	}
+
+	// Running socket accepts connection and handles RPC.
+	f := newFakeVM(t, sayf(`{"ok":true,"result":{"bundle_id":"com.x","upgraded":false}}`+"\n"))
+	sock := filepath.Join(f.root, "v1", "vphone.sock")
+	m, err := DialSocketWithTimeout(sock, 0)
+	if err != nil {
+		t.Fatalf("live socket: %v", err)
+	}
+	res, err := m.RPC(context.Background(), "apps.install", map[string]string{"path": "/g"}, time.Second)
+	if err != nil || !strings.Contains(string(res), "com.x") {
+		t.Fatalf("rpc over --socket: %s %v", res, err)
+	}
+
+	// Missing socket fails closed (not ErrNoSuchVM / ErrNotRunning / ErrInvalidSocket).
+	missing := filepath.Join(f.root, "missing.sock")
+	if _, err := DialSocketWithTimeout(missing, 0); err == nil || errors.Is(err, ErrNotRunning) || errors.Is(err, ErrNoSuchVM) || errors.Is(err, ErrInvalidSocket) {
+		t.Fatalf("missing socket: %v", err)
+	}
+
+	// Stale socket returns ErrNotRunning.
+	stale := filepath.Join(f.root, "stale.sock")
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: stale, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	ln.SetUnlinkOnClose(false)
+	ln.Close()
+	if _, err := DialSocketWithTimeout(stale, 0); !errors.Is(err, ErrNotRunning) {
+		t.Fatalf("stale socket: %v", err)
+	}
+
+	// Regular file and mode 0000 fail closed.
+	reg := filepath.Join(f.root, "regular.sock")
+	os.WriteFile(reg, []byte("x"), 0o600)
+	if _, err := DialSocketWithTimeout(reg, 0); err == nil || errors.Is(err, ErrNotRunning) || errors.Is(err, ErrInvalidSocket) {
+		t.Fatalf("regular file: %v", err)
+	}
+	perm := filepath.Join(f.root, "perm.sock")
+	ln2, err := net.ListenUnix("unix", &net.UnixAddr{Name: perm, Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln2.Close()
+	os.Chmod(perm, 0)
+	if _, err := DialSocketWithTimeout(perm, 0); err == nil || errors.Is(err, ErrNotRunning) || errors.Is(err, ErrInvalidSocket) {
+		t.Fatalf("mode 0000: %v", err)
+	}
+}
+
 func TestPushWire(t *testing.T) {
 	f := newFakeVM(t, sayf(`{"ok":true}`+"\n"))
 	m, err := DialInWithTimeout(f.root, "v1", 0)

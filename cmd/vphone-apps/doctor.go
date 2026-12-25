@@ -12,7 +12,7 @@ import (
 	"github.com/securityvoid/vphone-apps/internal/vm"
 )
 
-const doctorUsage = "usage: vphone-apps doctor [--vm <name>]\nExit codes: 0 ready, 1 not ready, 2 usage error.\n"
+const doctorUsage = "usage: vphone-apps doctor [--vm <name> | --socket <path>]\nExit codes: 0 ready, 1 not ready, 2 usage error.\n"
 
 type checkResult struct {
 	name string
@@ -31,6 +31,7 @@ func (a *app) printCheck(c checkResult) {
 func (a *app) doctor(ctx context.Context, args []string) int {
 	fs := flag.NewFlagSet("doctor", flag.ContinueOnError)
 	vmName := fs.String("vm", "", "")
+	sockPath := fs.String("socket", "", "")
 	words, code, done := a.parse(fs, doctorUsage, args)
 	if done {
 		return code
@@ -38,18 +39,21 @@ func (a *app) doctor(ctx context.Context, args []string) int {
 	if len(words) > 0 {
 		return a.usageError(doctorUsage, "unexpected argument "+clean(words[0]))
 	}
-	withVM := false
-	fs.Visit(func(f *flag.Flag) { withVM = withVM || f.Name == "vm" })
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	if set["vm"] && set["socket"] {
+		return a.usageError(doctorUsage, "--vm and --socket cannot be used together")
+	}
 
 	failed := false
 	emit := func(c checkResult) { a.printCheck(c); failed = failed || !c.ok }
 
 	emit(a.checkSession())
 	emit(a.checkModel())
-	if !withVM {
-		fmt.Fprintln(a.stdout, "skipped: VM checks (no --vm)")
+	if !set["vm"] && !set["socket"] {
+		fmt.Fprintln(a.stdout, "skipped: VM checks (no --vm or --socket)")
 	} else {
-		vmRes, m := a.checkVMSocket(*vmName)
+		vmRes, m := a.checkVMSocket(vmTarget{name: *vmName, socket: *sockPath, bySocket: set["socket"]})
 		emit(vmRes)
 		if m == nil {
 			fmt.Fprintln(a.stdout, "SKIP apps.install: needs vm")
@@ -102,9 +106,9 @@ func (a *app) checkModel() checkResult {
 
 // checkVMSocket dials with the doctor deadline; the machine is non-nil only
 // on success.
-func (a *app) checkVMSocket(name string) (checkResult, *vm.Machine) {
+func (a *app) checkVMSocket(target vmTarget) (checkResult, *vm.Machine) {
 	c := checkResult{name: "vm"}
-	m, f := a.checkVM(name, a.to.DoctorDial)
+	m, f := a.checkVM(target, a.to.DoctorDial)
 	if f == nil {
 		c.ok = true
 		return c, m

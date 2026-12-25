@@ -146,6 +146,42 @@ func TestVMChecks(t *testing.T) {
 	wantErr(t, e, "error: vm: timed out connecting\n")
 }
 
+func TestInstallBySocket(t *testing.T) {
+	e := newEnv(t, happy)
+	wantExit(t, e.run("install", "com.example.app", "--socket", e.srv.sockPath()), 0, e)
+	if e.out.String() != "installed: com.example.app\n" {
+		t.Fatalf("out=%q", e.out)
+	}
+	if e.steps[0] != "vm" || len(e.srv.requests()) != 2 {
+		t.Fatalf("steps=%v reqs=%v", e.steps, e.srv.requests())
+	}
+
+	for _, p := range []string{"", "relative.sock", "/" + strings.Repeat("a", 104)} {
+		e = newEnv(t, happy)
+		wantExit(t, e.run("install", "com.example.app", "--socket", p), 1, e)
+		wantErr(t, e, "error: vm: invalid socket path\n")
+		if e.as.callList() != "" {
+			t.Fatal("network before socket check")
+		}
+	}
+
+	e = newEnv(t, happy)
+	wantExit(t, e.run("install", "com.example.app", "--socket", filepath.Join(e.srv.root, "missing.sock")), 1, e)
+	if !strings.HasPrefix(e.errb.String(), "error: vm: ") || e.as.callList() != "" {
+		t.Fatalf("err=%q calls=%q", e.errb, e.as.callList())
+	}
+
+	e = newEnv(t, happy)
+	e.a.dialSocket = func(string, time.Duration) (*vm.Machine, error) { return nil, vm.ErrNotRunning }
+	wantExit(t, e.run("install", "com.example.app", "--socket", e.srv.sockPath()), 1, e)
+	wantErr(t, e, "error: vm: VM is not running\nhint: start the VM, then re-run\n")
+
+	e = newEnv(t, happy)
+	e.a.dialSocket = func(string, time.Duration) (*vm.Machine, error) { return nil, vm.ErrDialTimeout }
+	wantExit(t, e.run("install", "com.example.app", "--socket", e.srv.sockPath()), 1, e)
+	wantErr(t, e, "error: vm: timed out connecting\n")
+}
+
 func TestGuestPathFailure(t *testing.T) {
 	e := newEnv(t, happy)
 	e.a.guestPath = func() (string, error) { return "", errors.New("rand broke") }

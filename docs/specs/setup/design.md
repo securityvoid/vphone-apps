@@ -9,7 +9,7 @@ Files: `cmd/vphone-apps/setup.go`, `cmd/vphone-apps/autosetup.go`, `cmd/vphone-a
 | Command | Flags | REQ |
 |---|---|---|
 | `setup` | `--app` and `--ipa` (both or neither; neither = auto-setup), `--interface` (default `en0` = `HardwareInterface`), `--keep-work`, `--verbose`, internal `--remove-app`, `--elevated` (not in usage text) | REQ-SETUP-001..003, 007..010 |
-| `doctor` | `--vm <name>` (optional) | REQ-SETUP-004..006 |
+| `doctor` | `--vm <name>` or `--socket <path>` (optional, mutually exclusive) | REQ-SETUP-004..006 |
 
 `setup.Options`/`Run` are those of `github.com/DrWhax/unfairplay/pkg/setup` (v0.2.1): `Options{AppPath, IPAPath, ModelDirectory, HardwareInterface string; KeepWork bool; Progress func(string)}`; `Run(ctx, Options) (Result, error)`; `Result{Summary map[string]any; ModelPath string}`.
 
@@ -90,12 +90,13 @@ A usage error prints `error: usage: <message>`, then the command's usage block t
 | exactly one of `--app`/`--ipa` | `--app and --ipa must be given together` |
 | `--remove-app` without `--app /Applications/Organic Maps.app` and `--ipa` | `--remove-app needs --app "/Applications/Organic Maps.app" and --ipa` |
 | any positional argument | `unexpected argument <first one>` |
+| both `--vm` and `--socket` (`doctor`) | `--vm and --socket cannot be used together` |
 | bad flag (`setup`, `login`, `doctor`) | `flag provided but not defined: -<name>` (stdlib text) |
-| flag without its value (`--interface`, `doctor --vm`) | `flag needs an argument: -<name>` (stdlib text) |
+| flag without its value (`--interface`, `doctor --vm`, `doctor --socket`) | `flag needs an argument: -<name>` (stdlib text) |
 
 `doctor` usage block (also `doctor --help` on stdout, exit 0):
 ```
-usage: vphone-apps doctor [--vm <name>]
+usage: vphone-apps doctor [--vm <name> | --socket <path>]
 Exit codes: 0 ready, 1 not ready, 2 usage error.
 ```
 
@@ -176,10 +177,10 @@ One line per check in order: `PASS <name>`, `FAIL <name>: <fix>` or `SKIP <name>
 |---|---|
 | `session` | `run vphone-apps login` (`ErrNotLoggedIn`); any other `Account()` error: its text |
 | `model` | `run vphone-apps setup`; a `models.Dir()` or `models.Exists` error: `FAIL model: <message>` |
-| `vm` | `create it with vphone-cli vm create` (`ErrNoSuchVM`), `start the VM, then re-run` (`ErrNotRunning`), `invalid VM name` (bad or blank `--vm`), `timed out connecting` (dial deadline), else the dial error |
+| `vm` | `create it with vphone-cli vm create` (`ErrNoSuchVM`), `start the VM, then re-run` (`ErrNotRunning`), `invalid VM name` (bad or blank `--vm`), `invalid socket path` (bad or blank `--socket`), `timed out connecting` (dial deadline), else the dial error |
 | `apps.install` | `update vphone-cli`; `methods.list failed: <reason>` (`{"ok":false}`, malformed JSON, EOF, line over 1 MiB); `methods.list timed out after 5s` |
 
-Check 4 passes on an `apps.install` entry in `result.methods` (`{"methods":[{name,params,force}...]}`); `SKIP apps.install: needs vm` when check 3 fails. Without `--vm`: `skipped: VM checks (no --vm)` after the two checks, then `ready` only if none failed (on a failure the skipped line is last); with `--vm`, `ready` only when all four passed. Exit 0 only when `ready` was printed. `session` uses `store.Account()` only (no network); `doctor` is read-only.
+Check 4 passes on an `apps.install` entry in `result.methods` (`{"methods":[{name,params,force}...]}`); `SKIP apps.install: needs vm` when check 3 fails. Without `--vm` or `--socket`: `skipped: VM checks (no --vm or --socket)` after the two checks, then `ready` only if none failed (on a failure the skipped line is last); with `--vm` or `--socket`, `ready` only when all four passed. Exit 0 only when `ready` was printed. `session` uses `store.Account()` only (no network); `doctor` is read-only.
 
 ## Security Design
 Only `/usr/bin/sudo` and `/usr/bin/open` (one `macappstore://` URL, numeric `trackId`) are started, no shell (NFR-PIPE-002). No credentials read.

@@ -44,13 +44,13 @@ func TestDoctorAllPass(t *testing.T) {
 func TestDoctorNoVM(t *testing.T) {
 	e := doctorEnv(t, happy)
 	wantExit(t, e.run("doctor"), 0, e)
-	if e.out.String() != "PASS session\nPASS model\nskipped: VM checks (no --vm)\nready\n" {
+	if e.out.String() != "PASS session\nPASS model\nskipped: VM checks (no --vm or --socket)\nready\n" {
 		t.Fatal(e.out)
 	}
 	e = doctorEnv(t, happy)
 	e.as.acctErr = fmt.Errorf("x: %w", keyring.ErrKeyNotFound)
 	wantExit(t, e.run("doctor"), 1, e)
-	if e.out.String() != "FAIL session: run vphone-apps login\nPASS model\nskipped: VM checks (no --vm)\n" {
+	if e.out.String() != "FAIL session: run vphone-apps login\nPASS model\nskipped: VM checks (no --vm or --socket)\n" {
 		t.Fatal(e.out)
 	}
 }
@@ -144,7 +144,30 @@ func TestDoctorVMFailures(t *testing.T) {
 	}
 }
 
-const doctorBlock = `usage: vphone-apps doctor [--vm <name>]
+func TestDoctorSocket(t *testing.T) {
+	e := doctorEnv(t, methodsReply("apps.install", "x"))
+	wantExit(t, e.run("doctor", "--socket", e.srv.sockPath()), 0, e)
+	if e.out.String() != "PASS session\nPASS model\nPASS vm\nPASS apps.install\nready\n" {
+		t.Fatal(e.out)
+	}
+
+	for _, p := range []string{"", "relative.sock"} {
+		e = doctorEnv(t, happy)
+		wantExit(t, e.run("doctor", "--socket", p), 1, e)
+		if !strings.HasSuffix(e.out.String(), "FAIL vm: invalid socket path\nSKIP apps.install: needs vm\n") {
+			t.Errorf("%q: %q", p, e.out)
+		}
+	}
+
+	e = doctorEnv(t, happy)
+	e.a.dialSocket = func(string, time.Duration) (*vm.Machine, error) { return nil, vm.ErrNotRunning }
+	wantExit(t, e.run("doctor", "--socket", e.srv.sockPath()), 1, e)
+	if !strings.HasSuffix(e.out.String(), "FAIL vm: start the VM, then re-run\nSKIP apps.install: needs vm\n") {
+		t.Fatal(e.out)
+	}
+}
+
+const doctorBlock = `usage: vphone-apps doctor [--vm <name> | --socket <path>]
 Exit codes: 0 ready, 1 not ready, 2 usage error.
 `
 

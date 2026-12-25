@@ -17,6 +17,6 @@
 - **unfairplay pin**: `go.mod` requires `github.com/DrWhax/unfairplay v0.2.1` (the PR #28 merge commit `c1753f4`); there is no `replace`.
 - **Cache directory**: `~/Library/Caches/vphone-apps/`, mode `0700`; files in it `0600`.
 - **Model directory**: `<UserConfigDir of the invoking user>/unfairplay/models` (macOS: `~/Library/Application Support/unfairplay/models`), the same directory the `unfairplay` CLI uses, so models are shared. The invoking user is the current user; only when `os.Geteuid()==0` and `SUDO_USER` is set is it `SUDO_USER`, resolved with `user.Lookup`, and an unresolvable name is an error with no fallback.
-- **VM control socket**: `~/.vphone/machines/<name>/vphone.sock`. One connection carries one request: one JSON object plus `\n`, answered by one JSON line plus `\n`.
+- **VM control socket**: `~/.vphone/machines/<name>/vphone.sock` (via `--vm <name>`) or an explicit Unix socket path (via `--socket <path>`). One connection carries one request: one JSON object plus `\n`, answered by one JSON line plus `\n`.
 - **External programs**: the binary starts exactly two, `/usr/bin/sudo` (setup elevation, only as `<this binary> setup …`) and `/usr/bin/open` (opens the Mac App Store page); everything else is Go code or the `vphone.sock` protocol.
 - **Operator**: the human running the tool. **Apple Account credentials** are entered only into `vphone-apps login` and stored only by ipatool's keychain code and, when the operator answers yes at `login`, the one `vphone-apps` Keychain item (pipeline REQ-PIPE-013).

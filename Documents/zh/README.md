@@ -26,11 +26,13 @@ vphone-apps 整合了多个开源工具,让您能更轻松地将 App Store 中�
 vphone-apps login                         sign in to the App Store (session shared with ipatool);
                                           runs setup automatically when no model exists
 vphone-apps search <term...>              search the App Store
-vphone-apps install <bundleId> --vm <name> download, decrypt and install an app on a VM
+vphone-apps install <bundleId> (--vm <name> | --socket <path>)
+                                          download, decrypt and install an app on a VM
         [--purchase] [--keep-account-data] [--keep] [--launch]
 vphone-apps setup [--app <path.app> --ipa <path.ipa>] [--interface <name>] [--keep-work] [--verbose]
                                           one-time unfairplay enrollment (asks for sudo)
-vphone-apps doctor [--vm <name>]          preflight: session, model, VM and apps.install
+vphone-apps doctor [--vm <name> | --socket <path>]
+                                          preflight: session, model, VM and apps.install
 vphone-apps --licenses                    show third-party licenses
 ```
 
